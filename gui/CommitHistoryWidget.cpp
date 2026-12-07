@@ -97,6 +97,15 @@ QSize CommitItemDelegate::sizeHint(const QStyleOptionViewItem &option, const QMo
     }
 }
 
+// Mix two colors (t = share of b). Deriving shades from the palette keeps the
+// rows readable in light and dark styles alike, unlike lighter()/darker().
+static QColor mixColors(const QColor &a, const QColor &b, qreal t)
+{
+    return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t,
+                            a.greenF() + (b.greenF() - a.greenF()) * t,
+                            a.blueF() + (b.blueF() - a.blueF()) * t);
+}
+
 static QColor colorForName(const QString &name)
 {
     // Stable pastel color per author for the initial "avatar"
@@ -108,7 +117,9 @@ void CommitItemDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, 
     const int type = index.data(TypeRole).toInt();
     const QPalette &pal = option.palette;
     const int fh = option.fontMetrics.height();
-    const QColor muted = pal.color(QPalette::Disabled, QPalette::Text);
+    // Secondary text: the text color faded toward the background. The "disabled"
+    // text color is nearly invisible in dark styles.
+    const QColor muted = mixColors(pal.color(QPalette::Text), pal.color(QPalette::Base), 0.4);
     const QColor border = pal.color(QPalette::Mid);
 
     p->save();
@@ -146,9 +157,9 @@ void CommitItemDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, 
     const bool last = index.row() == index.model()->rowCount(index.parent()) - 1;
     QColor bg = pal.color(QPalette::Base);
     if (option.state & QStyle::State_Selected)
-        bg = pal.color(QPalette::Highlight).lighter(185);
+        bg = mixColors(pal.color(QPalette::Base), pal.color(QPalette::Highlight), 0.35); // tinted, text stays readable
     else if (option.state & QStyle::State_MouseOver)
-        bg = pal.color(QPalette::AlternateBase);
+        bg = mixColors(pal.color(QPalette::Base), pal.color(QPalette::Highlight), 0.12); // AlternateBase often equals Base in style sheets
     p->fillRect(card, bg);
     p->setPen(QPen(border, 1));
     p->drawLine(card.topLeft(), card.bottomLeft());
