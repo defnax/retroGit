@@ -82,6 +82,7 @@ SOURCES = RetroGitPlugin.cpp               \
           gui/MilestonesWidget.cpp \
           gui/MilestoneDialog.cpp \
           gui/PullRequestDetailsWidget.cpp \
+          gui/CommitGraph.cpp \
           gui/PushesWidget.cpp
 
 HEADERS = RetroGitPlugin.h                 \
@@ -104,6 +105,7 @@ HEADERS = RetroGitPlugin.h                 \
           gui/MilestoneDialog.h \
           gui/PullRequestNumbers.h \
           gui/PullRequestDetailsWidget.h \
+          gui/CommitGraph.h \
           gui/PushesWidget.h
 
 FORMS += \

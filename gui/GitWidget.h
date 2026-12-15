@@ -84,6 +84,7 @@ private:
     QString loadRepoLocalPath(const QString &groupId);
 
     Ui::GitWidget *ui;
+    class CommitGraphDelegate *mGraphDelegate = nullptr;
     MainWidget *mMainWidget;
     QString mGroupId;
     QString mLocalPath;

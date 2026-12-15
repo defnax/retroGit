@@ -20,6 +20,7 @@
 
 #include "GitWidget.h"
 #include "ui_GitWidget.h"
+#include "CommitGraph.h"
 #include "MainWidget.h"
 #include "services/GitManager.h"
 #include "gui/settings/rsharesettings.h"
@@ -95,9 +96,15 @@ GitWidget::GitWidget(MainWidget *mainWidget, QWidget *parent)
     ui->mCommitTable->viewport()->installEventFilter(this);
 
     // Configure Commit Table
-    ui->mCommitTable->setColumnCount(6);
-    ui->mCommitTable->setHorizontalHeaderLabels(QStringList() << tr("Hash") << tr("Message") << tr("Author") << tr("Date") << tr("Status") << tr("Action"));
+    // Column 6 is the commit graph, shown first: the other columns keep their numbers.
+    ui->mCommitTable->setColumnCount(7);
+    ui->mCommitTable->setHorizontalHeaderLabels(QStringList() << tr("Hash") << tr("Message") << tr("Author") << tr("Date") << tr("Status") << tr("Action") << tr("Graph"));
     ui->mCommitTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    mGraphDelegate = new CommitGraphDelegate(this);
+    ui->mCommitTable->setItemDelegateForColumn(6, mGraphDelegate);
+    ui->mCommitTable->horizontalHeader()->moveSection(6, 0);
+    ui->mCommitTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Interactive);
+    ui->mCommitTable->horizontalHeader()->resizeSection(6, mGraphDelegate->preferredWidth());
     ui->mCommitTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->mCommitTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->mCommitTable->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -1252,6 +1259,12 @@ void GitWidget::populateCommitLog(const std::vector<GitLocalChange> *workingChan
     int offset = hasLocalChanges ? 1 : 0;
     int totalRows = undownloadedUpdates.size() + commits.size() + offset;
     ui->mCommitTable->setRowCount(totalRows);
+
+    // Commit graph: lanes for the downloaded commits, below the other rows.
+    int graphLanes = 0;
+    mGraphDelegate->setRows(CommitGraph::layout(commits, graphLanes),
+                            offset + int(undownloadedUpdates.size()), graphLanes, hasLocalChanges ? 0 : -1);
+    ui->mCommitTable->horizontalHeader()->resizeSection(6, mGraphDelegate->preferredWidth());
 
     if (hasLocalChanges) {
         QTableWidgetItem *itemHash = new QTableWidgetItem("*");

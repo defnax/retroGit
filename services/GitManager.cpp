@@ -622,7 +622,8 @@ bool GitManager::getCommitLog(const std::string &repoPath, std::vector<GitCommit
         return false;
     }
 
-    git_revwalk_sorting(walker, GIT_SORT_NONE);
+    // Newest first, every commit before its parents (needed by the commit graph).
+    git_revwalk_sorting(walker, GIT_SORT_TOPOLOGICAL | GIT_SORT_TIME);
     
     bool pushed = false;
     if (!branchOrTag.empty()) {
@@ -669,6 +670,11 @@ bool GitManager::getCommitLog(const std::string &repoPath, std::vector<GitCommit
             git_oid_tostr(oid_str, sizeof(oid_str), &oid);
             info.hash = std::string(oid_str, 8); // Short hash
             info.full_hash = std::string(oid_str);
+            for (unsigned int p = 0; p < git_commit_parentcount(commit); ++p) {
+                char parentStr[GIT_OID_HEXSZ + 1];
+                git_oid_tostr(parentStr, sizeof(parentStr), git_commit_parent_id(commit, p));
+                info.parents.push_back(parentStr);
+            }
             
             const char *summary = git_commit_summary(commit);
             info.message = summary ? summary : "";

@@ -37,6 +37,7 @@ struct GitCommitInfo {
     std::string full_hash;
     std::string email;
     int64_t time = 0; // author time, seconds since epoch
+    std::vector<std::string> parents; // full hashes (filled by getCommitLog)
 };
 
 struct GitDiffLine {
