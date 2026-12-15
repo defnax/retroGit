@@ -182,8 +182,23 @@
         </item>
         <item>
          <widget class="QLabel" name="mRepoHashLabel">
+          <property name="cursor">
+           <cursorShape>PointingHandCursor</cursorShape>
+          </property>
+          <property name="toolTip">
+           <string>View this commit</string>
+          </property>
           <property name="text">
            <string/>
+          </property>
+          <property name="textFormat">
+           <enum>Qt::RichText</enum>
+          </property>
+          <property name="openExternalLinks">
+           <bool>false</bool>
+          </property>
+          <property name="textInteractionFlags">
+           <set>Qt::LinksAccessibleByMouse|Qt::LinksAccessibleByKeyboard</set>
           </property>
          </widget>
         </item>
@@ -228,9 +243,25 @@
      </item>
      <item>
       <widget class="QTreeWidget" name="mRepoBrowserList">
+       <property name="uniformRowHeights">
+        <bool>true</bool>
+       </property>
+       <attribute name="headerStretchLastSection">
+        <bool>false</bool>
+       </attribute>
        <column>
         <property name="text">
-         <string notr="true">1</string>
+         <string>Name</string>
+        </property>
+       </column>
+       <column>
+        <property name="text">
+         <string>Last commit message</string>
+        </property>
+       </column>
+       <column>
+        <property name="text">
+         <string>Last commit date</string>
         </property>
        </column>
       </widget>

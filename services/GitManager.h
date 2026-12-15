@@ -164,6 +164,13 @@ public:
      * @brief Retrieve the commit log from the repository.
      */
     static bool getCommitLog(const std::string& repoPath, std::vector<GitCommitInfo>& commits, const std::string& branchOrTag = "");
+    /** Newest commit that changed each of these files and each folder containing
+     *  them (like GitHub's file list), walking at most maxCommits commits back from
+     *  branchOrTag. Paths not found in that range are left out. */
+    static bool getLastCommits(const std::string& repoPath, const std::string& branchOrTag,
+                               const std::vector<std::string>& files,
+                               std::map<std::string, GitCommitInfo>& lastCommits,
+                               const std::function<bool()>& canceled = nullptr, size_t maxCommits = 20000);
 
     /**
      * @brief Commit history of a branch/tag, newest first (by commit time).
