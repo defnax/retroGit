@@ -85,6 +85,8 @@ private:
 
     Ui::GitWidget *ui;
     class CommitGraphDelegate *mGraphDelegate = nullptr;
+    int mGraphWidth = 0;              // width set by the user (0: fit the lanes)
+    bool mSizingGraphColumn = false;  // the graph column is resized by code
     MainWidget *mMainWidget;
     QString mGroupId;
     QString mLocalPath;

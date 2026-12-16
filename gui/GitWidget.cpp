@@ -104,7 +104,21 @@ GitWidget::GitWidget(MainWidget *mainWidget, QWidget *parent)
     ui->mCommitTable->setItemDelegateForColumn(6, mGraphDelegate);
     ui->mCommitTable->horizontalHeader()->moveSection(6, 0);
     ui->mCommitTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Interactive);
-    ui->mCommitTable->horizontalHeader()->resizeSection(6, mGraphDelegate->preferredWidth());
+    // A width set by dragging the column is kept, also across restarts.
+    Settings->beginGroup("RetroGit");
+    mGraphWidth = Settings->value("CommitGraphWidth", 0).toInt();
+    Settings->endGroup();
+    mSizingGraphColumn = true;
+    ui->mCommitTable->horizontalHeader()->resizeSection(6, mGraphWidth > 0 ? mGraphWidth : mGraphDelegate->preferredWidth());
+    mSizingGraphColumn = false;
+    connect(ui->mCommitTable->horizontalHeader(), &QHeaderView::sectionResized, this,
+            [this](int logicalIndex, int, int newSize) {
+        if (logicalIndex != 6 || mSizingGraphColumn || newSize <= 0) return;
+        mGraphWidth = newSize;
+        Settings->beginGroup("RetroGit");
+        Settings->setValue("CommitGraphWidth", newSize);
+        Settings->endGroup();
+    });
     ui->mCommitTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->mCommitTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->mCommitTable->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -1264,7 +1278,11 @@ void GitWidget::populateCommitLog(const std::vector<GitLocalChange> *workingChan
     int graphLanes = 0;
     mGraphDelegate->setRows(CommitGraph::layout(commits, graphLanes),
                             offset + int(undownloadedUpdates.size()), graphLanes, hasLocalChanges ? 0 : -1);
-    ui->mCommitTable->horizontalHeader()->resizeSection(6, mGraphDelegate->preferredWidth());
+    if (mGraphWidth <= 0) { // until the user sets a width: fit the lanes
+        mSizingGraphColumn = true;
+        ui->mCommitTable->horizontalHeader()->resizeSection(6, mGraphDelegate->preferredWidth());
+        mSizingGraphColumn = false;
+    }
 
     if (hasLocalChanges) {
         QTableWidgetItem *itemHash = new QTableWidgetItem("*");
