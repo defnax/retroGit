@@ -367,6 +367,7 @@ void MainWidget::processSettings(bool load)
   Settings->beginGroup("RetrGit");
 
   ui->treeWidget->processSettings(load);
+  if (mGitWidget) mGitWidget->processSettings(load);
 
   if (load) {
     // load settings

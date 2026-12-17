@@ -51,6 +51,8 @@ public:
     void clear();
     void refresh();
     QString getLocalPath() const;
+    /** Load or save the commit table's column widths (in MainWidget's settings group). */
+    void processSettings(bool load);
     QString groupId() const { return mGroupId; }
     /** Same as clicking Sync / Pull. */
     void pull() { onPullClicked(); }

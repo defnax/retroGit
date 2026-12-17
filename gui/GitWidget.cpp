@@ -104,20 +104,13 @@ GitWidget::GitWidget(MainWidget *mainWidget, QWidget *parent)
     ui->mCommitTable->setItemDelegateForColumn(6, mGraphDelegate);
     ui->mCommitTable->horizontalHeader()->moveSection(6, 0);
     ui->mCommitTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Interactive);
-    // A width set by dragging the column is kept, also across restarts.
-    Settings->beginGroup("RetroGit");
-    mGraphWidth = Settings->value("CommitGraphWidth", 0).toInt();
-    Settings->endGroup();
     mSizingGraphColumn = true;
-    ui->mCommitTable->horizontalHeader()->resizeSection(6, mGraphWidth > 0 ? mGraphWidth : mGraphDelegate->preferredWidth());
+    ui->mCommitTable->horizontalHeader()->resizeSection(6, mGraphDelegate->preferredWidth());
     mSizingGraphColumn = false;
+    // Once the user drags the graph column, its width is no longer fitted to the lanes.
     connect(ui->mCommitTable->horizontalHeader(), &QHeaderView::sectionResized, this,
             [this](int logicalIndex, int, int newSize) {
-        if (logicalIndex != 6 || mSizingGraphColumn || newSize <= 0) return;
-        mGraphWidth = newSize;
-        Settings->beginGroup("RetroGit");
-        Settings->setValue("CommitGraphWidth", newSize);
-        Settings->endGroup();
+        if (logicalIndex == 6 && !mSizingGraphColumn && newSize > 0) mGraphWidth = newSize;
     });
     ui->mCommitTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->mCommitTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -1574,4 +1567,19 @@ void GitWidget::populateCommitLog(const std::vector<GitLocalChange> *workingChan
 QString GitWidget::getLocalPath() const
 {
     return mLocalPath;
+}
+
+void GitWidget::processSettings(bool load)
+{
+    // Called inside MainWidget's settings group.
+    QHeaderView *header = ui->mCommitTable->horizontalHeader();
+    if (load) {
+        // Column widths and order; the graph keeps a width the user set.
+        mSizingGraphColumn = true;
+        if (header->restoreState(Settings->value("CommitTableHeader").toByteArray()))
+            mGraphWidth = header->sectionSize(6);
+        mSizingGraphColumn = false;
+    } else {
+        Settings->setValue("CommitTableHeader", header->saveState());
+    }
 }
