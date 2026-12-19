@@ -395,15 +395,100 @@
            </layout>
           </widget>
          </widget>
-         <widget class="QTabWidget" name="rightPaneTabWidget">
-          <property name="currentIndex">
-           <number>0</number>
-          </property>
-          <widget class="QWidget" name="tabWidgetPage1">
-           <attribute name="title">
-            <string>Working Directory</string>
-           </attribute>
-          </widget>
+         <widget class="QWidget" name="rightPaneWidget">
+          <layout class="QVBoxLayout" name="rightPaneLayout">
+           <property name="spacing">
+            <number>4</number>
+           </property>
+           <property name="leftMargin">
+            <number>0</number>
+           </property>
+           <property name="topMargin">
+            <number>0</number>
+           </property>
+           <property name="rightMargin">
+            <number>0</number>
+           </property>
+           <property name="bottomMargin">
+            <number>0</number>
+           </property>
+           <item>
+              <widget class="QTabWidget" name="rightPaneTabWidget">
+               <property name="currentIndex">
+                <number>0</number>
+               </property>
+               <widget class="QWidget" name="tabWidgetPage1">
+                <attribute name="title">
+                 <string>Working Directory</string>
+                </attribute>
+               </widget>
+              </widget>
+           </item>
+           <item>
+            <widget class="QFrame" name="noticeFrame">
+             <property name="frameShape">
+              <enum>QFrame::StyledPanel</enum>
+             </property>
+             <layout class="QHBoxLayout" name="noticeLayout">
+              <property name="leftMargin">
+               <number>6</number>
+              </property>
+              <property name="topMargin">
+               <number>6</number>
+              </property>
+              <property name="rightMargin">
+               <number>6</number>
+              </property>
+              <property name="bottomMargin">
+               <number>6</number>
+              </property>
+              <item>
+               <widget class="QLabel" name="noticeTextLabel">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+                  <horstretch>1</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="textFormat">
+                 <enum>Qt::RichText</enum>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+                <property name="textInteractionFlags">
+                 <set>Qt::TextSelectableByMouse</set>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QPushButton" name="noticeActionButton">
+                <property name="text">
+                 <string>Pull Now</string>
+                </property>
+                <property name="icon">
+                 <iconset resource="RetroGit_images.qrc">
+                  <normaloff>:/images/sync.png</normaloff>:/images/sync.png</iconset>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QToolButton" name="noticeCloseButton">
+                <property name="toolTip">
+                 <string>Dismiss</string>
+                </property>
+                <property name="text">
+                 <string notr="true">✕</string>
+                </property>
+                <property name="autoRaise">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+          </layout>
          </widget>
         </widget>
        </item>

@@ -20,6 +20,7 @@
 
 #include "GitWidget.h"
 #include "ui_GitWidget.h"
+#include "CommitGraph.h"
 #include "MainWidget.h"
 #include "services/GitManager.h"
 #include "gui/settings/rsharesettings.h"
@@ -74,6 +75,18 @@ extern RsGit *rsGit;
 extern RsPeers *rsPeers;
 extern RsIdentity *rsIdentity;
 
+namespace {
+// A snapshot needs something published: the serving cache holds exactly that.
+bool hasPublishedState(const QString &groupId)
+{
+    if (groupId.isEmpty()) return false;
+    const std::string bare = GitManager::getBareRepoPath(groupId.toStdString());
+    std::map<std::string, std::string> refs;
+    return GitManager::isValidRepository(bare) && GitManager::getPublishableRefs(bare, refs) && !refs.empty();
+}
+}
+
+
 GitWidget::GitWidget(MainWidget *mainWidget, QWidget *parent)
     : QWidget(parent)
     , ui(new Ui::GitWidget)
@@ -83,9 +96,22 @@ GitWidget::GitWidget(MainWidget *mainWidget, QWidget *parent)
     ui->mCommitTable->viewport()->installEventFilter(this);
 
     // Configure Commit Table
-    ui->mCommitTable->setColumnCount(6);
-    ui->mCommitTable->setHorizontalHeaderLabels(QStringList() << tr("Hash") << tr("Message") << tr("Author") << tr("Date") << tr("Status") << tr("Action"));
+    // Column 6 is the commit graph, shown first: the other columns keep their numbers.
+    ui->mCommitTable->setColumnCount(7);
+    ui->mCommitTable->setHorizontalHeaderLabels(QStringList() << tr("Hash") << tr("Message") << tr("Author") << tr("Date") << tr("Status") << tr("Action") << tr("Graph"));
     ui->mCommitTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    mGraphDelegate = new CommitGraphDelegate(this);
+    ui->mCommitTable->setItemDelegateForColumn(6, mGraphDelegate);
+    ui->mCommitTable->horizontalHeader()->moveSection(6, 0);
+    ui->mCommitTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Interactive);
+    mSizingGraphColumn = true;
+    ui->mCommitTable->horizontalHeader()->resizeSection(6, mGraphDelegate->preferredWidth());
+    mSizingGraphColumn = false;
+    // Once the user drags the graph column, its width is no longer fitted to the lanes.
+    connect(ui->mCommitTable->horizontalHeader(), &QHeaderView::sectionResized, this,
+            [this](int logicalIndex, int, int newSize) {
+        if (logicalIndex == 6 && !mSizingGraphColumn && newSize > 0) mGraphWidth = newSize;
+    });
     ui->mCommitTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->mCommitTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->mCommitTable->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -95,6 +121,7 @@ GitWidget::GitWidget(MainWidget *mainWidget, QWidget *parent)
     connect(ui->mBtnClone, &QPushButton::clicked, this, &GitWidget::onCloneClicked);
     connect(ui->mBtnCommit, &QPushButton::clicked, this, &GitWidget::onCommitClicked);
     connect(ui->mBtnPush, &QPushButton::clicked, this, &GitWidget::onPushClicked);
+    connect(ui->mBtnSnapshot, &QPushButton::clicked, this, &GitWidget::onSnapshotClicked);
     connect(ui->mBtnPull, &QPushButton::clicked, this, &GitWidget::onPullClicked);
     connect(ui->mBtnRebase, &QPushButton::clicked, this, &GitWidget::onRebaseClicked);
     connect(ui->mCommitTable, &QTableWidget::itemSelectionChanged, this, &GitWidget::onCommitSelectionChanged);
@@ -125,6 +152,7 @@ void GitWidget::clear()
     ui->mBtnClone->setEnabled(false);
     ui->mBtnCommit->setEnabled(false);
     ui->mBtnPush->setEnabled(false);
+    ui->mBtnSnapshot->setVisible(false);
     ui->mBtnPull->setEnabled(false);
     ui->mBtnRebase->setVisible(false);
     ui->mBtnRebase->setEnabled(false);
@@ -219,6 +247,8 @@ void GitWidget::refresh()
     ui->mBtnRebase->setEnabled(isFork && isCloned);
     ui->mBtnFork->setEnabled(mPendingForkPath.isEmpty());
     ui->mBtnPush->setEnabled(isAdmin && isCloned && !mPushInProgress);
+    ui->mBtnSnapshot->setVisible(isAdmin);
+    ui->mBtnSnapshot->setEnabled(isAdmin && !mPushInProgress && hasPublishedState(mGroupId));
     ui->mBtnPush->setToolTip(tr("Publish local commits to this repository."));
     ui->mBtnInitialize->setVisible(isAdmin && !isCloned);
     ui->mBtnInitialize->setEnabled(isAdmin && !isCloned);
@@ -358,7 +388,7 @@ void GitWidget::handleGitEvent(const RsGitEvent *e)
         else if (e->mCloneStatus.find("Failed") != std::string::npos || e->mCloneStatus.find("failed") != std::string::npos || e->mCloneStatus.find("timed out") != std::string::npos || e->mCloneStatus.find("went down") != std::string::npos) {
             mPendingForkPath.clear();
             // Called from an event handler: never open a modal dialog here.
-            mMainWidget->showNotice(tr("Fork Failed"), QString::fromStdString(e->mCloneStatus));
+            mMainWidget->showNotice(tr("Fork Failed"), QString::fromStdString(e->mCloneStatus), MainWidget::NoticeError);
         }
     }
 
@@ -478,8 +508,7 @@ void GitWidget::onInitializeClicked()
         return;
     }
     setLocalPath(path);
-    QMessageBox::information(this, tr("Repository Initialized"),
-        tr("Add your project files to this folder, then use Commit Changes to create your first commit. After committing, use Push / Publish."));
+    mMainWidget->showNotice(tr("Repository Initialized"), tr("Add your project files to this folder, then use Commit Changes to create your first commit. After committing, use Push / Publish."), MainWidget::NoticeInfo);
 }
 
 void GitWidget::onCloneClicked()
@@ -596,7 +625,7 @@ void GitWidget::onForkClicked()
         if (!queued) {
             mPendingForkPath.clear();
             QMessageBox::critical(this, tr("Fork Failed"), tr("Could not start downloading the original repository. Clone it first and retry."));
-        } else QMessageBox::information(this, tr("Creating Fork"), tr("Downloading the original repository. Keep RetroGit open; your fork will be created when the transfer completes."));
+        } else mMainWidget->showNotice(tr("Creating Fork"), tr("Downloading the original repository. Keep RetroGit open; your fork will be created when the transfer completes."), MainWidget::NoticeInfo);
     }
     refresh();
 }
@@ -723,7 +752,7 @@ void GitWidget::onRebaseClicked()
     std::string error;
     if (GitManager::rebaseBranch(mLocalPath.toStdString(), upstream, current, branch, &error)) {
         refresh();
-        QMessageBox::information(this, tr("Rebase Successful"), tr("Your fork branch was rebased onto the latest upstream branch."));
+        mMainWidget->showNotice(tr("Rebase Successful"), tr("Your fork branch was rebased onto the latest upstream branch."), MainWidget::NoticeSuccess);
     } else QMessageBox::warning(this, tr("Rebase Failed"), QString::fromStdString(error));
 }
 
@@ -787,29 +816,45 @@ void GitWidget::onCommitClicked()
 
     GitCommitDialog diag(QString::fromStdString(authorName), QString::fromStdString(authorEmail),
                          ownId, qBranches, QString::fromStdString(currentBranch), this);
-    if (diag.exec() == QDialog::Accepted) {
-        QString msg = diag.getCommitMessage();
-        QString name = diag.getAuthorName();
-        QString email = diag.getAuthorEmail();
-        QString targetBranch = diag.getTargetBranch();
+    if (diag.exec() != QDialog::Accepted) return;
 
-        if (GitManager::commitChanges(localPath.toStdString(), msg.toStdString(),
-                                      name.toStdString(), email.toStdString(),
-                                      targetBranch.toStdString())) {
-            
-            // If the user selected a different branch than they were currently on, checkout that branch!
-            if (!targetBranch.isEmpty() && targetBranch.toStdString() != localCurrentBranch) {
-                GitManager::checkoutBranch(localPath.toStdString(), targetBranch.toStdString());
+    const std::string path = localPath.toStdString();
+    const std::string message = diag.getCommitMessage().toStdString();
+    const std::string name = diag.getAuthorName().toStdString();
+    const std::string email = diag.getAuthorEmail().toStdString();
+    const std::string targetBranch = diag.getTargetBranch().toStdString();
+    ui->mBtnCommit->setEnabled(false);
+
+    // The first commit of a project reads, hashes and stores every file: that can
+    // take minutes, so it runs in the background instead of freezing RetroShare.
+    QPointer<GitWidget> self(this);
+    MainWidget *mainWidget = mMainWidget;
+    mMainWidget->runWithProgress(tr("Committing local changes..."),
+        [path, message, name, email, targetBranch, localCurrentBranch](RetroGitProgress &progress, QString &failure) {
+            {
+                std::lock_guard<std::mutex> lock(progress.mutex);
+                progress.stage = "Adding the changed files";
             }
-
-            QMessageBox::information(this, tr("Commit Successful"), tr("Local changes committed successfully."));
-            refresh();
-            mMainWidget->updateDisplay();
-        } else {
-            QMessageBox::critical(this, tr("Commit Failed"), tr("Failed to commit local changes. Check file permissions or status."));
-        }
-    }
+            if (!GitManager::commitChanges(path, message, name, email, targetBranch)) {
+                failure = QObject::tr("Failed to commit local changes. Check file permissions or status.");
+                return false;
+            }
+            // Committed to another branch than the current one: switch the working folder to it.
+            if (!targetBranch.empty() && targetBranch != localCurrentBranch)
+                GitManager::checkoutBranch(path, targetBranch);
+            return true;
+        },
+        [self, mainWidget](bool ok, const QString &failure) {
+            if (ok)
+                mainWidget->showNotice(QObject::tr("Commit Successful"),
+                    QObject::tr("Local changes committed. Use Push / Publish to share them."), MainWidget::NoticeSuccess);
+            else if (!failure.isEmpty())
+                mainWidget->showNotice(QObject::tr("Commit Failed"), failure, MainWidget::NoticeError);
+            if (self) self->refresh();
+            mainWidget->updateDisplay();
+        });
 }
+
 
 void GitWidget::onPushClicked()
 {
@@ -847,8 +892,7 @@ void GitWidget::onPushClicked()
         return;
     }
     if (refUpdates.empty()) {
-        QMessageBox::information(this, tr("Nothing to Publish"),
-            tr("Add files and use Commit Changes to create your first commit before publishing."));
+        mMainWidget->showNotice(tr("Nothing to Publish"), tr("Add files and use Commit Changes to create your first commit before publishing."), MainWidget::NoticeInfo);
         return;
     }
     std::vector<std::string> publishedRefs;
@@ -865,7 +909,7 @@ void GitWidget::onPushClicked()
         else allAlreadyPublished = false;
     }
     if (allAlreadyPublished) {
-        QMessageBox::information(this, tr("Already Published"), tr("This commit history has already been published to GXS."));
+        mMainWidget->showNotice(tr("Already Published"), tr("This commit history has already been published to GXS."), MainWidget::NoticeInfo);
         return;
     }
     // Do not rewind published branches when pushing a different local branch.
@@ -878,6 +922,7 @@ void GitWidget::onPushClicked()
     const QString packPath = mMainWidget->newTempPackPath(groupId);
     mPushInProgress = true;
     ui->mBtnPush->setEnabled(false);
+    ui->mBtnSnapshot->setEnabled(false);
 
     QPointer<GitWidget> self(this);
     MainWidget *mainWidget = mMainWidget;
@@ -925,6 +970,66 @@ void GitWidget::onPushClicked()
             update.mMeta.mGroupId = RsGxsGroupId(groupId.toStdString());
             update.mRefUpdates = refUpdates;
             update.mMeta.mMsgName = QString("New Commit: %1").arg(QString::fromStdString(result->commitMsg)).toStdString();
+            mainWidget->publishPackFile(groupId, packPath, result->size, update);
+        });
+}
+
+// Publish everything this repository has published so far again, as one update
+// that does not depend on older ones: repairs clones when old updates are missing.
+void GitWidget::onSnapshotClicked()
+{
+    if (mGroupId.isEmpty() || mPushInProgress) return;
+    const QString groupId = mGroupId;
+    // The serving cache holds exactly the published state: no unpublished local
+    // commits, and no branch is moved back to an older local position.
+    const std::string bareRepoPath = GitManager::getBareRepoPath(groupId.toStdString());
+    std::map<std::string, std::string> refs;
+    if (!GitManager::isValidRepository(bareRepoPath) || !GitManager::getPublishableRefs(bareRepoPath, refs) || refs.empty()) {
+        mMainWidget->showNotice(tr("Nothing to Publish"), tr("This computer has no published state of this repository yet. Use Push / Publish first."), MainWidget::NoticeInfo);
+        return;
+    }
+    if (QMessageBox::question(this, tr("Publish Full Snapshot"),
+            tr("Publish all commits, branches and tags of this repository again as one self-contained update?\n\n"
+               "Anyone can clone from this update alone, even when older updates are missing on their computer. "
+               "It is as large as the whole repository."),
+            QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
+        return;
+
+    struct SnapshotResult { uint64_t size = 0; std::map<std::string, std::string> refs; };
+    auto result = std::make_shared<SnapshotResult>();
+    const QString packPath = mMainWidget->newTempPackPath(groupId);
+    mPushInProgress = true;
+    ui->mBtnPush->setEnabled(false);
+    ui->mBtnSnapshot->setEnabled(false);
+
+    QPointer<GitWidget> self(this);
+    MainWidget *mainWidget = mMainWidget;
+    mMainWidget->runWithProgress(tr("Publishing full snapshot..."),
+        [bareRepoPath, packPath, result](RetroGitProgress &progress, QString &failure) {
+            bool canceled = false;
+            // No known commits: the pack contains every object of every branch and tag.
+            if (!GitManager::createPackfileToFile(bareRepoPath, packPath.toStdString(), result->refs, {},
+                                                  &result->size, progress.reporter(), &canceled) || result->refs.empty()) {
+                if (!canceled) failure = QObject::tr("Failed to create the packfile. Check disk space and retry.");
+                return false;
+            }
+            return true;
+        },
+        [self, mainWidget, groupId, packPath, result](bool ok, const QString &failure) {
+            if (self) {
+                self->mPushInProgress = false;
+                self->refresh();
+            }
+            if (!ok) {
+                QFile::remove(packPath);
+                if (!failure.isEmpty()) QMessageBox::critical(self, QObject::tr("Snapshot Failed"), failure);
+                return;
+            }
+            RsGitUpdate update;
+            update.mMeta.mGroupId = RsGxsGroupId(groupId.toStdString());
+            update.mRefUpdates = result->refs; // every branch and tag, so this update alone is enough
+            update.mMeta.mMsgName = QObject::tr("Full snapshot: %1 branches and tags")
+                                        .arg(result->refs.size()).toStdString();
             mainWidget->publishPackFile(groupId, packPath, result->size, update);
         });
 }
@@ -1001,7 +1106,7 @@ void GitWidget::onCommitTableContextMenu(const QPoint &pos)
                                       tr("Are you sure you want to discard all local uncommitted changes? This action cannot be undone."),
                                       QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes) {
                 if (GitManager::discardLocalChanges(localPath.toStdString())) {
-                    QMessageBox::information(this, tr("Success"), tr("Local uncommitted changes discarded successfully."));
+                    mMainWidget->showNotice(tr("Changes Discarded"), tr("Local uncommitted changes discarded successfully."), MainWidget::NoticeSuccess);
                     refresh();
                     mMainWidget->updateDisplay();
                 } else {
@@ -1166,6 +1271,16 @@ void GitWidget::populateCommitLog(const std::vector<GitLocalChange> *workingChan
     int offset = hasLocalChanges ? 1 : 0;
     int totalRows = undownloadedUpdates.size() + commits.size() + offset;
     ui->mCommitTable->setRowCount(totalRows);
+
+    // Commit graph: lanes for the downloaded commits, below the other rows.
+    int graphLanes = 0;
+    mGraphDelegate->setRows(CommitGraph::layout(commits, graphLanes),
+                            offset + int(undownloadedUpdates.size()), graphLanes, hasLocalChanges ? 0 : -1);
+    if (mGraphWidth <= 0) { // until the user sets a width: fit the lanes
+        mSizingGraphColumn = true;
+        ui->mCommitTable->horizontalHeader()->resizeSection(6, mGraphDelegate->preferredWidth());
+        mSizingGraphColumn = false;
+    }
 
     if (hasLocalChanges) {
         QTableWidgetItem *itemHash = new QTableWidgetItem("*");
@@ -1448,6 +1563,8 @@ void GitWidget::populateCommitLog(const std::vector<GitLocalChange> *workingChan
     bool pathExists = hasPath && QDir(QDir::cleanPath(rawPath)).exists();
 
     ui->mBtnPush->setEnabled(isAdmin && pathExists && !mPushInProgress);
+    ui->mBtnSnapshot->setVisible(isAdmin);
+    ui->mBtnSnapshot->setEnabled(isAdmin && !mPushInProgress && hasPublishedState(mGroupId));
     ui->mBtnPush->setToolTip(tr("Publish local commits to this repository."));
     ui->mBtnCommit->setEnabled(hasPath && pathExists && isAdmin && hasLocalChanges);
 
@@ -1484,4 +1601,17 @@ bool GitWidget::applyPendingCommit(bool showIfMissing)
     mPendingCommit.clear();
     mMainWidget->showCommitDetails(hash, QString::fromStdString(GitManager::getBareRepoPath(mGroupId.toStdString())));
     return false;
+void GitWidget::processSettings(bool load)
+{
+    // Called inside MainWidget's settings group.
+    QHeaderView *header = ui->mCommitTable->horizontalHeader();
+    if (load) {
+        // Column widths and order; the graph keeps a width the user set.
+        mSizingGraphColumn = true;
+        if (header->restoreState(Settings->value("CommitTableHeader").toByteArray()))
+            mGraphWidth = header->sectionSize(6);
+        mSizingGraphColumn = false;
+    } else {
+        Settings->setValue("CommitTableHeader", header->saveState());
+    }
 }

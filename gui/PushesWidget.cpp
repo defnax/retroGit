@@ -34,6 +34,7 @@
 #include <QDesktopServices>
 #include <QUrl>
 #include <retroshare/rsinit.h>
+#include <retroshare/rsgxsflags.h>
 #include "util/misc.h"
 #include <iostream>
 
@@ -181,6 +182,9 @@ void PushesWidget::handleGitEvent(const RsGitEvent *e)
         if (terminal) populateClonesTable();
         else scheduleClonesTableUpdate();
 
+        // A later success makes an error bar of an earlier attempt out of date,
+        // also when another repository is shown now.
+        if (e->mCloneSuccess) mMainWidget->clearErrorNotice();
         if (e->mGitGroupId != RsGxsGroupId(mGroupId.toStdString())) return;
 
         // Event handler: never open modal dialogs here.
@@ -189,12 +193,12 @@ void PushesWidget::handleGitEvent(const RsGitEvent *e)
                 // The completed transfer is already shown in the table. Avoid
                 // interrupting the user with a popup for every synchronized pack.
             } else {
-                mMainWidget->showNotice(tr("Clone Successful"), tr("Successfully cloned decentral repository."));
+                mMainWidget->showNotice(tr("Clone Successful"), tr("Successfully cloned decentral repository."), MainWidget::NoticeSuccess);
             }
             mMainWidget->updateDisplay();
             mMainWidget->triggerTreeSelectionChanged();
         } else if (!status.isEmpty() && isFailedStatus(status)) {
-            mMainWidget->showNotice(isPullStatus(status) ? tr("Pull Failed") : tr("Clone Failed"), status);
+            mMainWidget->showNotice(isPullStatus(status) ? tr("Pull Failed") : tr("Clone Failed"), status, MainWidget::NoticeError);
         }
     } else if (e->mGitEventCode == RsGitEventCode::NEW_POST || e->mGitEventCode == RsGitEventCode::READ_STATUS_CHANGED || e->mGitEventCode == RsGitEventCode::POST_UPDATED) {
         refresh();
@@ -260,6 +264,24 @@ void PushesWidget::onCancelDownloadClicked()
     refresh();
 }
 
+void PushesWidget::setPackStatus(int row, int percent, const QString &text, const QString &toolTip)
+{
+    // Reuse the bar while a download is polled: no flicker, no new widget each second.
+    QProgressBar *bar = qobject_cast<QProgressBar *>(ui->mPackfilesTable->cellWidget(row, 4));
+    if (!bar) {
+        delete ui->mPackfilesTable->takeItem(row, 4);
+        bar = new QProgressBar(ui->mPackfilesTable);
+        bar->setRange(0, 100);
+        bar->setTextVisible(true);
+        ui->mPackfilesTable->setCellWidget(row, 4, bar);
+    }
+    bar->setValue(qBound(0, percent, 100));
+    // The text is not a format string: escape % so Qt does not replace it.
+    QString format = text;
+    bar->setFormat(format.replace("%", "%%"));
+    bar->setToolTip(toolTip.isEmpty() ? text : toolTip);
+}
+
 void PushesWidget::pollDownloadProgress()
 {
     if (mGroupId.isEmpty()) {
@@ -302,7 +324,7 @@ void PushesWidget::pollDownloadProgress()
                         {
                             double percent = 0.0;
                             if (info.size > 0) percent = (double)info.avail * 100.0 / (double)info.size;
-                            statusStr = tr("Downloading (%1%)").arg(QString::number(percent, 'f', 1));
+                            statusStr = tr("Downloading %1%").arg(QString::number(percent, 'f', 1));
                             isDownloading = true;
                         }
                         break;
@@ -329,7 +351,7 @@ void PushesWidget::pollDownloadProgress()
 
             if (isDownloading) {
                 activeDownloads = true;
-                ui->mPackfilesTable->setItem(i, 4, new QTableWidgetItem(statusStr));
+                setPackStatus(i, info.size ? int(info.avail * 100 / info.size) : 0, statusStr);
             }
         }
     }
@@ -387,6 +409,16 @@ void PushesWidget::populatePackfiles()
     ui->mPackfilesTable->setRowCount(0);
     mAvailableUpdates.clear();
     if (mGroupId.isEmpty()) return;
+
+    // Unsubscribed repositories keep their messages on disk until RetroShare cleans
+    // them up: do not offer those pushes, they are not ours to download any more.
+    std::vector<RsGitGroup> groups;
+    const bool subscribed = rsGit && rsGit->getGroups({RsGxsGroupId(mGroupId.toStdString())}, groups) &&
+                            !groups.empty() && (IS_GROUP_SUBSCRIBED(groups[0].mMeta.mSubscribeFlags) ||
+                                                IS_GROUP_ADMIN(groups[0].mMeta.mSubscribeFlags));
+    ui->lblPackfiles->setText(subscribed ? tr("Available Pushes to download:")
+                                         : tr("Subscribe to this repository to see its pushes."));
+    if (!subscribed) return;
 
     // Retrieve local commit history
     std::string repoPath = GitManager::getBareRepoPath(mGroupId.toStdString());
@@ -470,8 +502,10 @@ void PushesWidget::populatePackfiles()
             QTableWidgetItem *itemSize = new QTableWidgetItem(tr("Inline"));
             ui->mPackfilesTable->setItem(i, 3, itemSize);
 
-            QTableWidgetItem *itemStatus = new QTableWidgetItem(isUnread ? tr("Downloaded, unpacking...") : tr("Completed (Inline)"));
-            ui->mPackfilesTable->setItem(i, 4, itemStatus);
+            if (isUnread)
+                setPackStatus(i, 100, tr("Unpacking..."), tr("The pack came with the update message and is being imported."));
+            else
+                setPackStatus(i, 100, tr("Completed (inline)"), tr("The pack came with the update message."));
 
             QTableWidgetItem *itemAction = new QTableWidgetItem(tr("-"));
             ui->mPackfilesTable->setItem(i, 5, itemAction);
@@ -497,8 +531,10 @@ void PushesWidget::populatePackfiles()
                     }
                 }
 
-                QTableWidgetItem *itemStatus = new QTableWidgetItem(isUnprocessed ? tr("Downloaded, unpacking...") : tr("Completed"));
-                ui->mPackfilesTable->setItem(i, 4, itemStatus);
+                if (isUnprocessed)
+                    setPackStatus(i, 100, tr("Unpacking..."), tr("Downloaded; the pack is being imported."));
+                else
+                    setPackStatus(i, 100, tr("Completed"), tr("Downloaded and imported."));
 
                 QTableWidgetItem *itemAction = new QTableWidgetItem(tr("-"));
                 ui->mPackfilesTable->setItem(i, 5, itemAction);
@@ -512,7 +548,7 @@ void PushesWidget::populatePackfiles()
                             {
                                 double percent = 0.0;
                                 if (info.size > 0) percent = (double)info.avail * 100.0 / (double)info.size;
-                                statusStr = tr("Downloading (%1%)").arg(QString::number(percent, 'f', 1));
+                                statusStr = tr("Downloading %1%").arg(QString::number(percent, 'f', 1));
                                 isDownloading = true;
                             }
                             break;
@@ -537,7 +573,10 @@ void PushesWidget::populatePackfiles()
                     }
                 }
 
-                ui->mPackfilesTable->setItem(i, 4, new QTableWidgetItem(statusStr));
+                if (isDownloading)
+                    setPackStatus(i, info.size ? int(info.avail * 100 / info.size) : 0, statusStr);
+                else
+                    setPackStatus(i, -1, tr("Not downloaded"), tr("Click Download to fetch this pack from your RetroShare network."));
 
                 if (isDownloading) {
                     hasPendingDownloads = true;

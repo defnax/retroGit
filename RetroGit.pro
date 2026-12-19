@@ -6,6 +6,19 @@ greaterThan(QT_MAJOR_VERSION, 4) {
 }
 
 
+############################ RetroGit own version ################################
+# Version numbers are in retrogit_version.h.in; the git commit is read here.
+RETROGIT_GIT_REV = 0000000
+exists($$PWD/.git/HEAD) {
+	RETROGIT_GIT_SHA = $$cat($$PWD/.git/HEAD)
+	contains(RETROGIT_GIT_SHA, "ref:"): RETROGIT_GIT_SHA = $$cat($$PWD/.git/$$last(RETROGIT_GIT_SHA))
+	!isEmpty(RETROGIT_GIT_SHA): RETROGIT_GIT_REV = $$str_member($$RETROGIT_GIT_SHA, 0, 6)
+	# re-run qmake on the next "make" after a commit, pull or checkout
+	QMAKE_INTERNAL_INCLUDED_FILES += $$PWD/.git/HEAD $$PWD/.git/logs/HEAD
+}
+QMAKE_SUBSTITUTES += retrogit_version.h.in
+INCLUDEPATH += $$OUT_PWD
+
 CONFIG += qt uic qrc resources
 DESTDIR = lib
 TARGET = RetroGit
@@ -69,6 +82,7 @@ SOURCES = RetroGitPlugin.cpp               \
           gui/MilestonesWidget.cpp \
           gui/MilestoneDialog.cpp \
           gui/PullRequestDetailsWidget.cpp \
+          gui/CommitGraph.cpp \
           gui/PushesWidget.cpp
 
 HEADERS = RetroGitPlugin.h                 \
@@ -91,6 +105,7 @@ HEADERS = RetroGitPlugin.h                 \
           gui/MilestoneDialog.h \
           gui/PullRequestNumbers.h \
           gui/PullRequestDetailsWidget.h \
+          gui/CommitGraph.h \
           gui/PushesWidget.h
 
 FORMS += \

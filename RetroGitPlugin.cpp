@@ -44,6 +44,8 @@
 #include "interface/rsGit.h"
 #include <retroshare/rsplugin.h>
 #include <retroshare/rsversion.h>
+
+#include "retrogit_version.h"   // generated from retrogit_version.h.in
 #include <retroshare/rsreputations.h>
 
 #define IMAGE_GIT ":/images/git.png"
@@ -78,10 +80,13 @@ extern "C" {
 
 void RetroGitPlugin::getPluginVersion(int& major, int& minor, int& build, int& svn_rev) const
 {
-	major = RS_MAJOR_VERSION ;
-	minor = RS_MINOR_VERSION ;
-	build = RS_MINI_VERSION ;
-	svn_rev = abs(atoi(RS_EXTRA_VERSION)) ;
+	// RetroGit's own version (retrogit_version.h.in); svn_rev is the first
+	// 7 hex digits of the git commit. RETROSHARE_PLUGIN_revision above stays
+	// the RetroShare one: it is the load compatibility check.
+	major = RETROGIT_VERSION_MAJOR ;
+	minor = RETROGIT_VERSION_MINOR ;
+	build = RETROGIT_VERSION_BUILD ;
+	svn_rev = RETROGIT_GIT_REV_NUM ;
 }
 
 uint16_t RetroGitPlugin::rs_service_id() const
@@ -151,7 +156,12 @@ QDialog *RetroGitPlugin::qt_about_page() const
 		about_dialog = new QMessageBox() ;
 
 		QString text ;
-		text += QObject::tr("<h3>RetroShare RetroGit plugin</h3><br/>  <br/>") ;
+		text += QObject::tr("<h3>RetroShare RetroGit plugin</h3>") ;
+		text += QObject::tr("Version %1.%2.%3 (commit %4)<br/>")
+		        .arg(RETROGIT_VERSION_MAJOR).arg(RETROGIT_VERSION_MINOR)
+		        .arg(RETROGIT_VERSION_BUILD)
+		        .arg(RETROGIT_GIT_REV_NUM, 7, 16, QChar('0')) ;
+		text += QObject::tr("<br/>") ;
 		text += QObject::tr("<br/>Decentralized Git Collaboration.<UL>") ;
 
 		about_dialog->setText(text) ;

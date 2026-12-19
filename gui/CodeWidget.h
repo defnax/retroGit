@@ -23,6 +23,10 @@
 
 #include <QWidget>
 #include <QString>
+#include <atomic>
+#include <memory>
+#include <string>
+#include <vector>
 #include "interface/rsGit.h"
 #include "gui/gxs/GxsIdDetails.h"
 
@@ -60,6 +64,10 @@ private:
     void populateRepoBrowser(const QString &branchOrTag = "");
     void selectBranchOrTag(const QString &text);
     void clearRepoSummary();
+    /** Open a commit like GitHub's commit page: details and diff. */
+    void openCommit(const QString &fullHash);
+    /** Fill the last-commit columns of the file list in the background. */
+    void loadLastCommits(const std::string &repoPath, const QString &branchOrTag, const std::vector<std::string> &files);
     static void ownerIdFillCallback(GxsIdDetailsType type, const RsIdentityDetails &details, QObject *object, const QVariant &data);
 
     Ui::CodeWidget *ui;
@@ -73,6 +81,8 @@ private:
     QLabel *mRepoDateLabel = nullptr;
     RsGxsId mRepoOwnerId;
     quint64 mCountRequestId = 0;
+    quint64 mLastCommitsRequestId = 0;                    // newer file lists win
+    std::shared_ptr<std::atomic<bool>> mLastCommitsCancel; // stops an outdated history walk
 };
 
 #endif // CODEWIDGET_H

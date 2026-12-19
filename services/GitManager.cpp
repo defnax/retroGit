@@ -622,7 +622,8 @@ bool GitManager::getCommitLog(const std::string &repoPath, std::vector<GitCommit
         return false;
     }
 
-    git_revwalk_sorting(walker, GIT_SORT_NONE);
+    // Newest first, every commit before its parents (needed by the commit graph).
+    git_revwalk_sorting(walker, GIT_SORT_TOPOLOGICAL | GIT_SORT_TIME);
     
     bool pushed = false;
     if (!branchOrTag.empty()) {
@@ -669,6 +670,11 @@ bool GitManager::getCommitLog(const std::string &repoPath, std::vector<GitCommit
             git_oid_tostr(oid_str, sizeof(oid_str), &oid);
             info.hash = std::string(oid_str, 8); // Short hash
             info.full_hash = std::string(oid_str);
+            for (unsigned int p = 0; p < git_commit_parentcount(commit); ++p) {
+                char parentStr[GIT_OID_HEXSZ + 1];
+                git_oid_tostr(parentStr, sizeof(parentStr), git_commit_parent_id(commit, p));
+                info.parents.push_back(parentStr);
+            }
             
             const char *summary = git_commit_summary(commit);
             info.message = summary ? summary : "";
@@ -2241,4 +2247,122 @@ bool GitManager::materializeForkBranches(const std::string& path)
     git_reference_iterator_free(iter);
     git_repository_free(repo);
     return ok;
+}
+
+namespace {
+// Commit a branch or tag name points to (HEAD, then master/main when empty or unknown).
+bool resolveCommitRef(git_repository *repo, const std::string &refName, git_oid &oid)
+{
+    if (!refName.empty()) {
+        const std::vector<std::string> candidates = refName.rfind("refs/", 0) == 0
+            ? std::vector<std::string>{refName}
+            : std::vector<std::string>{"refs/heads/" + refName, "refs/tags/" + refName, "refs/remotes/origin/" + refName};
+        for (const auto &candidate : candidates) {
+            git_object *target = nullptr;
+            if (git_revparse_single(&target, repo, candidate.c_str()) != 0) continue;
+            git_object *commit = nullptr;
+            const bool ok = git_object_peel(&commit, target, GIT_OBJECT_COMMIT) == 0; // annotated tags
+            if (ok) git_oid_cpy(&oid, git_object_id(commit));
+            git_object_free(commit);
+            git_object_free(target);
+            if (ok) return true;
+        }
+    }
+    for (const char *name : {"HEAD", "refs/heads/master", "refs/heads/main"})
+        if (git_reference_name_to_id(&oid, repo, name) == 0) return true;
+    return false;
+}
+}
+
+bool GitManager::getLastCommits(const std::string& repoPath, const std::string& branchOrTag,
+                                const std::vector<std::string>& files,
+                                std::map<std::string, GitCommitInfo>& lastCommits,
+                                const std::function<bool()>& canceled, size_t maxCommits)
+{
+    lastCommits.clear();
+    std::set<std::string> wanted;
+    for (const auto& file : files) {
+        wanted.insert(file);
+        for (size_t slash = file.find('/'); slash != std::string::npos; slash = file.find('/', slash + 1))
+            wanted.insert(file.substr(0, slash));
+    }
+    if (wanted.empty()) return true;
+
+    git_repository *repo = nullptr;
+    if (git_repository_open(&repo, normalizePath(repoPath).c_str()) != 0) return false;
+    git_oid tip;
+    git_revwalk *walker = nullptr;
+    if (!resolveCommitRef(repo, branchOrTag, tip) || git_revwalk_new(&walker, repo) != 0 ||
+        git_revwalk_push(walker, &tip) != 0) {
+        git_revwalk_free(walker);
+        git_repository_free(repo);
+        return false;
+    }
+    // Newest first, and a commit always before its parents.
+    git_revwalk_sorting(walker, GIT_SORT_TOPOLOGICAL | GIT_SORT_TIME);
+
+    git_oid oid;
+    size_t walked = 0;
+    while (lastCommits.size() < wanted.size() && walked < maxCommits && git_revwalk_next(&oid, walker) == 0) {
+        ++walked;
+        if (canceled && canceled()) break;
+        git_commit *commit = nullptr;
+        if (git_commit_lookup(&commit, repo, &oid) != 0) continue;
+        // A merge only brings in changes made by other commits: those are reported.
+        if (git_commit_parentcount(commit) > 1) {
+            git_commit_free(commit);
+            continue;
+        }
+        git_tree *tree = nullptr;
+        git_tree *parentTree = nullptr;
+        git_commit *parent = nullptr;
+        git_diff *diff = nullptr;
+        if (git_commit_tree(&tree, commit) == 0 &&
+            (git_commit_parentcount(commit) == 0 ||
+             (git_commit_parent(&parent, commit, 0) == 0 && git_commit_tree(&parentTree, parent) == 0)) &&
+            git_diff_tree_to_tree(&diff, repo, parentTree, tree, nullptr) == 0) {
+            GitCommitInfo info;
+            bool infoReady = false;
+            const size_t deltas = git_diff_num_deltas(diff);
+            for (size_t i = 0; i < deltas; ++i) {
+                const git_diff_delta *delta = git_diff_get_delta(diff, i);
+                const char *changed = delta->new_file.path ? delta->new_file.path : delta->old_file.path;
+                if (!changed) continue;
+                // The file and every folder containing it; a path already found means
+                // its folders were found too (by this or a newer commit).
+                for (std::string path(changed); ; ) {
+                    if (lastCommits.count(path)) break;
+                    if (wanted.count(path)) {
+                        if (!infoReady) {
+                            char oidStr[GIT_OID_HEXSZ + 1];
+                            git_oid_tostr(oidStr, sizeof(oidStr), &oid);
+                            info.full_hash = oidStr;
+                            info.hash = info.full_hash.substr(0, 8);
+                            const char *summary = git_commit_summary(commit);
+                            info.message = summary ? summary : "";
+                            if (const git_signature *sig = git_commit_author(commit)) {
+                                info.author = sig->name ? sig->name : "";
+                                info.email = sig->email ? sig->email : "";
+                                info.date = formatGitTime(sig->when.time);
+                                info.time = static_cast<int64_t>(sig->when.time);
+                            }
+                            infoReady = true;
+                        }
+                        lastCommits[path] = info;
+                    }
+                    const size_t slash = path.rfind('/');
+                    if (slash == std::string::npos) break;
+                    path.erase(slash);
+                }
+            }
+        }
+        git_diff_free(diff);
+        git_tree_free(parentTree);
+        git_commit_free(parent);
+        git_tree_free(tree);
+        git_commit_free(commit);
+    }
+    git_revwalk_free(walker);
+    git_repository_free(repo);
+    return true;
 }

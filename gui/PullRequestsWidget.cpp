@@ -153,7 +153,7 @@ void PullRequestsWidget::onNewPRClicked()
         }
     }
     if (sources.empty() || target.mMeta.mGroupId.isNull()) {
-        QMessageBox::information(this, tr("Create Pull Request"), tr("Fork this repository first, then commit changes in your fork. The upstream repository must remain subscribed."));
+        mMainWidget->showNotice(tr("Create Pull Request"), tr("Fork this repository first, then commit changes in your fork. The upstream repository must remain subscribed."), MainWidget::NoticeInfo);
         return;
     }
     int index = 0;
@@ -219,7 +219,7 @@ void PullRequestsWidget::onNewPRClicked()
         return;
     }
     if (mMainWidget->publishPullRequestWithPack(pr, pack)) {
-        QMessageBox::information(this, tr("Pull Request Queued"), tr("Your pull request was queued for publication to the upstream repository."));
+        mMainWidget->showNotice(tr("Pull Request Queued"), tr("Your pull request was queued for publication to the upstream repository."), MainWidget::NoticeInfo);
         mMainWidget->showPullRequests(QString::fromStdString(targetId.toStdString()));
     } else QMessageBox::critical(this, tr("Create Pull Request"), tr("Could not queue the pull request. Check the RetroGit debug log for 'RetroGit PR DEBUG' messages."));
 }

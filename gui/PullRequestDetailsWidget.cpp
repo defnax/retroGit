@@ -420,7 +420,7 @@ void PullRequestDetailsWidget::onMergeClicked()
         uint32_t statusToken;
         if (rsGit->closePullRequest(statusToken, RsGxsGroupId(mGroupId.toStdString()), mMsgId, 2))
             rsGit->setMessageProcessedStatus(token, RsGxsGrpMsgIdPair(RsGxsGroupId(mGroupId.toStdString()), mMsgId), true);
-        QMessageBox::information(this, tr("Pull Request Merged"), tr("The reviewed commit was merged and the repository update was queued for publication."));
+        if (mMainWidget) mMainWidget->showNotice(tr("Pull Request Merged"), tr("The reviewed commit was merged and the repository update was queued for publication."), MainWidget::NoticeSuccess);
 
         // Automatically pull the merged changes into the local working directory if configured
         if (mMainWidget) {
@@ -546,7 +546,7 @@ void PullRequestDetailsWidget::onCloseClicked()
     uint32_t token;
     if (rsGit && rsGit->closePullRequest(token, RsGxsGroupId(mGroupId.toStdString()), mMsgId, 1)) {
         rsGit->setMessageProcessedStatus(token, RsGxsGrpMsgIdPair(RsGxsGroupId(mGroupId.toStdString()), mMsgId), true);
-        QMessageBox::information(this, tr("Success"), tr("Pull request closed successfully."));
+        if (mMainWidget) mMainWidget->showNotice(tr("Pull Request Closed"), tr("Pull request closed successfully."), MainWidget::NoticeSuccess);
         mLoaded = false; // Force reload
         refresh();
     } else {
