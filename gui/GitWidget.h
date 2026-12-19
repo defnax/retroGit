@@ -51,6 +51,11 @@ public:
     void clear();
     void refresh();
     QString getLocalPath() const;
+    /** Load or save the commit table's column widths (in MainWidget's settings group). */
+    void processSettings(bool load);
+    QString groupId() const { return mGroupId; }
+    /** Same as clicking Sync / Pull. */
+    void pull() { onPullClicked(); }
     /** Last background status of the working folder, if it is for this path. */
     bool cachedLocalChanges(const std::string &path, std::vector<GitLocalChange> &changes) const;
 
@@ -60,6 +65,7 @@ private slots:
     void onForkClicked();
     void onCommitClicked();
     void onPushClicked();
+    void onSnapshotClicked();
     void onPullClicked();
     void onRebaseClicked();
     void onCommitSelectionChanged();
@@ -80,6 +86,9 @@ private:
     QString loadRepoLocalPath(const QString &groupId);
 
     Ui::GitWidget *ui;
+    class CommitGraphDelegate *mGraphDelegate = nullptr;
+    int mGraphWidth = 0;              // width set by the user (0: fit the lanes)
+    bool mSizingGraphColumn = false;  // the graph column is resized by code
     MainWidget *mMainWidget;
     QString mGroupId;
     QString mLocalPath;

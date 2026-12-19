@@ -56,6 +56,10 @@
        <property name="text">
         <string>Initialize Repository</string>
        </property>
+       <property name="icon">
+        <iconset resource="RetroGit_images.qrc">
+         <normaloff>:/images/file-directory-fill-24_.png</normaloff>:/images/file-directory-fill-24_.png</iconset>
+       </property>
       </widget>
      </item>
      <item>
@@ -64,7 +68,7 @@
         <string>Clone Repository</string>
        </property>
        <property name="icon">
-        <iconset resource="images.qrc">
+        <iconset resource="RetroGit_images.qrc">
          <normaloff>:/images/terminal-16_.png</normaloff>:/images/terminal-16_.png</iconset>
        </property>
       </widget>
@@ -75,7 +79,7 @@
         <string>Commit Changes</string>
        </property>
        <property name="icon">
-        <iconset resource="images.qrc">
+        <iconset resource="RetroGit_images.qrc">
          <normaloff>:/images/commit-24_.png</normaloff>:/images/commit-24_.png</iconset>
        </property>
       </widget>
@@ -86,8 +90,22 @@
         <string>Push / Publish</string>
        </property>
        <property name="icon">
-        <iconset resource="images.qrc">
+        <iconset resource="RetroGit_images.qrc">
          <normaloff>:/images/repo-push.png</normaloff>:/images/repo-push.png</iconset>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="mBtnSnapshot">
+       <property name="toolTip">
+        <string>Publish all commits, branches and tags again as one self-contained update. Anyone can clone from it alone, even when older updates are missing.</string>
+       </property>
+       <property name="text">
+        <string>Publish Full Snapshot</string>
+       </property>
+       <property name="icon">
+        <iconset resource="RetroGit_images.qrc">
+         <normaloff>:/images/database_.png</normaloff>:/images/database_.png</iconset>
        </property>
       </widget>
      </item>
@@ -97,7 +115,7 @@
         <string>Sync / Pull</string>
        </property>
        <property name="icon">
-        <iconset resource="images.qrc">
+        <iconset resource="RetroGit_images.qrc">
          <normaloff>:/images/sync.png</normaloff>:/images/sync.png</iconset>
        </property>
       </widget>
@@ -108,7 +126,7 @@
         <string>Rebase on Upstream</string>
        </property>
        <property name="icon">
-        <iconset resource="images.qrc">
+        <iconset resource="RetroGit_images.qrc">
          <normaloff>:/images/git-compare.png</normaloff>:/images/git-compare.png</iconset>
        </property>
       </widget>
@@ -119,7 +137,7 @@
         <string>Fork Repository</string>
        </property>
        <property name="icon">
-        <iconset resource="images.qrc">
+        <iconset resource="RetroGit_images.qrc">
          <normaloff>:/images/Git-fork.png</normaloff>:/images/Git-fork.png</iconset>
        </property>
       </widget>
@@ -152,7 +170,7 @@
   </layout>
  </widget>
  <resources>
-  <include location="images.qrc"/>
+  <include location="RetroGit_images.qrc"/>
  </resources>
  <connections/>
 </ui>

@@ -93,6 +93,9 @@ public:
     void setId(const RsGxsId &id);
     bool getId(RsGxsId &id) const;
 
+    /** Rich identity tooltip (avatar, name, comment, votes), shared with other widgets. */
+    static QString makeToolTip(const RsIdentityDetails &details, int fontHeight);
+
 private:
     static void fillCallback(GxsIdDetailsType type, const RsIdentityDetails &details, QObject *object, const QVariant &data);
     RsGxsId mId;
@@ -116,8 +119,8 @@ public:
     virtual class UserNotify *createUserNotify(QObject *parent) override;
 
     // Public Coordinator/Helper methods for sub-widgets
-    void logCloneAttempt(const QString &groupId, const QString &repoName, const QString &ownerId, const RsGxsId &ownId, const QString &localPath);
-    void logPullAttempt(const QString &groupId, const QString &repoName, const QString &ownerId, const RsGxsId &ownId, const QString &localPath);
+    void logCloneAttempt(const QString &groupId, const QString &repoName, const QString &ownerId, const QString &localPath);
+    void logPullAttempt(const QString &groupId, const QString &repoName, const QString &ownerId, const QString &localPath);
     void hashAndPublishPackfile(const QString &groupId, const std::string &packfileData, RsGitUpdate &update);
     bool publishPullRequestWithPack(RsGitPullRequest &pr, const std::string &pack);
     bool preparePackAttachment(const QString &groupId, const std::string &pack, RsGxsFile &attachment);
@@ -136,15 +139,26 @@ public:
     void refreshCodeWidget();
     void showCommitDetails(const QString &commitHash, const QString &repoPath);
     void hideCommitDetails();
+    void showCommitDetailsPane();
     void showDiffForCommit(const QString &commitHash);
     void showPullRequests(const QString &groupId);
+    void showMilestones(const QString &groupId);
+    /** GitHub-like commit history of a branch/tag in its own tab. */
+    void showCommitHistory(const QString &groupId, const QString &branchOrTag);
     void showPullRequestDetails(const QString &groupId, const RsGxsMessageId &msgId);
     void markRepositoryAsRead();
     void triggerTreeSelectionChanged();
     QString getLocalPath() const;
     QString getSelectedGroupId() const;
     /** Show a single non-modal notice (safe to call from event handlers). */
-    void showNotice(const QString &title, const QString &text);
+    enum NoticeKind { NoticeInfo, NoticeSuccess, NoticeError };
+    /** Non-blocking notification bar above the tabs (no popup). With pullGroupId
+     *  set, it offers "Pull Now" for that repository. Errors stay until dismissed. */
+    void showNotice(const QString &title, const QString &text, NoticeKind kind = NoticeInfo,
+                    const QString &pullGroupId = QString());
+    void hideNotice();
+    /** Hide the bar if it shows an error (e.g. after a later clone/pull succeeded). */
+    void clearErrorNotice();
     class GitWidget* getGitWidget() const { return mGitWidget; }
     class CodeWidget* getCodeWidget() const { return mCodeWidget; }
 
@@ -156,6 +170,7 @@ protected:
     virtual void changeEvent(QEvent *event) override;
 
 private slots:
+    void onNoticeActionClicked();
     void createGroup();
     void selectGroupSet(int index);
     void groupListCustomPopupMenu(QPoint point);
@@ -203,7 +218,9 @@ private:
     bool mPendingPullRequestRefresh = false;
     std::set<RsGxsGroupId> mPendingNewPostGroups;
     int mModalDepth = 0;
-    QPointer<QMessageBox> mNotice;
+    QTimer *mNoticeTimer = nullptr;
+    NoticeKind mNoticeKind = NoticeInfo;
+    QString mNoticePullGroupId;
 
     Ui::MainWidget *ui;
     

@@ -21,6 +21,8 @@
 #include "MainWidget.h"
 #include <QUuid>
 #include "PullRequestsWidget.h"
+#include "MilestonesWidget.h"
+#include "CommitHistoryWidget.h"
 #include "PullRequestDetailsWidget.h"
 #include "GitCommitDialog.h"
 #include "GitGroupDialog.h"
@@ -55,6 +57,9 @@
 #include "util/misc.h"
 #include <util/rsthreads.h>
 #include <QLabel>
+#include <QScrollBar>
+#include <QScrollArea>
+#include <QSplitter>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -204,10 +209,20 @@ MainWidget::MainWidget(QWidget *parent, RetroGitNotify *notify):
     newGroupButton->setIcon(QIcon(":/icons/png/add.png"));
     newGroupButton->setToolTip(tr("Create Group"));
     ui->treeWidget->addToolButton(newGroupButton);
+
+    // RetroGit has no distant (network-wide) group search: hide that line edit.
+    ui->treeWidget->setDistSearchVisible(false);
     
     // Clear Right Pane and add modular sub-widgets
     ui->rightPaneTabWidget->clear();
     
+    mNoticeTimer = new QTimer(this);
+    mNoticeTimer->setSingleShot(true);
+    connect(mNoticeTimer, &QTimer::timeout, this, &MainWidget::hideNotice);
+    connect(ui->noticeCloseButton, &QToolButton::clicked, this, &MainWidget::hideNotice);
+    connect(ui->noticeActionButton, &QPushButton::clicked, this, &MainWidget::onNoticeActionClicked);
+    ui->noticeFrame->hide();
+
     mGitWidget = new GitWidget(this, ui->rightPaneTabWidget);
     mCodeWidget = new CodeWidget(this, ui->rightPaneTabWidget);
     mPushesWidget = new PushesWidget(this, ui->rightPaneTabWidget);
@@ -243,81 +258,32 @@ MainWidget::MainWidget(QWidget *parent, RetroGitNotify *notify):
 
     // Create F5 shortcut for silent repository refresh
     QShortcut *refreshShortcut = new QShortcut(QKeySequence(Qt::Key_F5), this);
-    connect(refreshShortcut, SIGNAL(activated()), this, SLOT(refreshCurrentRepo()));
+    // refreshCurrentRepo() is a normal method, not a slot: SLOT() would silently not connect.
+    connect(refreshShortcut, &QShortcut::activated, this, &MainWidget::refreshCurrentRepo);
 
-    // Create Commit Details panel
-    mCommitDetailsWidget = new QWidget(ui->layoutWidget);
-    QVBoxLayout *detailsLayout = new QVBoxLayout(mCommitDetailsWidget);
-    detailsLayout->setContentsMargins(0, 10, 0, 0);
-    detailsLayout->setSpacing(6);
+    // Commit Details panel (left pane, below the repository list): defined in MainWidget.ui
+    mCommitDetailsWidget = ui->commitDetailsWidget;
+    mDetailsHashLabel = ui->detailsHashLabel;
+    mDetailsTitleLabel = ui->detailsTitleLabel;
+    mDetailsBodyText = ui->detailsBodyText;
+    mDetailsAuthorFrame = ui->detailsAuthorFrame;
+    mDetailsAuthorNameLabel = ui->detailsAuthorNameLabel;
+    mDetailsAuthorEmailLabel = ui->detailsAuthorEmailLabel;
+    mDetailsDateLabel = ui->detailsDateLabel;
+    mChangedFilesTree = ui->changedFilesTree;
 
-    // Separator line 1
-    QFrame *line1 = new QFrame(mCommitDetailsWidget);
-    line1->setFrameShape(QFrame::HLine);
-    line1->setFrameShadow(QFrame::Sunken);
-    detailsLayout->addWidget(line1);
+    // A transparent scroll area so long commit messages scroll instead of growing the pane.
+    ui->detailsScrollArea->viewport()->setAutoFillBackground(false);
+    ui->detailsScrollContents->setAutoFillBackground(false);
 
-    // SHA/Hash
-    mDetailsHashLabel = new QLabel(mCommitDetailsWidget);
-    mDetailsHashLabel->setStyleSheet("font-weight: bold; color: #d35400; font-size: 24px; font-family: 'DejaVu Sans Mono', monospace; qproperty-alignment: AlignCenter; padding-top: 5px;");
-    detailsLayout->addWidget(mDetailsHashLabel);
-
-    // Title / Summary
-    mDetailsTitleLabel = new QLabel(mCommitDetailsWidget);
-    mDetailsTitleLabel->setStyleSheet("font-weight: bold; font-size: 16px; color: #2c3e50; qproperty-alignment: AlignCenter;");
-    mDetailsTitleLabel->setWordWrap(true);
-    detailsLayout->addWidget(mDetailsTitleLabel);
-
-    // Body / Message description
-    mDetailsBodyText = new QLabel(mCommitDetailsWidget);
-    mDetailsBodyText->setStyleSheet("font-size: 13px; color: #34495e; qproperty-alignment: AlignCenter;");
-    mDetailsBodyText->setWordWrap(true);
-    detailsLayout->addWidget(mDetailsBodyText);
-
-    // Author & Date Frame (grey card style)
-    mDetailsAuthorFrame = new QFrame(mCommitDetailsWidget);
-    mDetailsAuthorFrame->setStyleSheet("QFrame { background-color: #e0e0e0; border: none; border-radius: 4px; }");
-    QVBoxLayout *authorLayout = new QVBoxLayout(mDetailsAuthorFrame);
-    authorLayout->setContentsMargins(8, 8, 8, 8);
-    authorLayout->setSpacing(4);
-
-    mDetailsAuthorNameLabel = new QLabel(mDetailsAuthorFrame);
-    mDetailsAuthorNameLabel->setStyleSheet("font-weight: bold; font-size: 13px; color: #2c3e50; border: none; background: transparent;");
-    mDetailsAuthorNameLabel->setWordWrap(true);
-    authorLayout->addWidget(mDetailsAuthorNameLabel);
-
-    mDetailsAuthorEmailLabel = new QLabel(mDetailsAuthorFrame);
-    mDetailsAuthorEmailLabel->setStyleSheet("color: #555555; font-size: 12px; border: none; background: transparent;");
-    mDetailsAuthorEmailLabel->setWordWrap(true);
-    authorLayout->addWidget(mDetailsAuthorEmailLabel);
-
-    mDetailsDateLabel = new QLabel(mDetailsAuthorFrame);
-    mDetailsDateLabel->setStyleSheet("color: #555555; font-size: 12px; border: none; background: transparent;");
-    authorLayout->addWidget(mDetailsDateLabel);
-
-    detailsLayout->addWidget(mDetailsAuthorFrame);
-
-    // Separator line 4
-    QFrame *line4 = new QFrame(mCommitDetailsWidget);
-    line4->setFrameShape(QFrame::HLine);
-    line4->setFrameShadow(QFrame::Sunken);
-    detailsLayout->addWidget(line4);
-
-    // Changed Files Tree
-    mChangedFilesTree = new QTreeWidget(mCommitDetailsWidget);
-    mChangedFilesTree->setHeaderHidden(true);
-    mChangedFilesTree->setStyleSheet("QTreeView { border: none; background: transparent; }");
-    mChangedFilesTree->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(mChangedFilesTree, SIGNAL(customContextMenuRequested(QPoint)), this, SLOT(onChangedFilesContextMenu(QPoint)));
     connect(mChangedFilesTree, SIGNAL(itemDoubleClicked(QTreeWidgetItem*,int)), this, SLOT(onChangedFilesDoubleClicked(QTreeWidgetItem*,int)));
-    detailsLayout->addWidget(mChangedFilesTree);
 
     // Commit metadata comes from remote peers: never interpret it as rich text.
     for (QLabel *label : {mDetailsHashLabel, mDetailsTitleLabel, mDetailsBodyText,
                           mDetailsAuthorNameLabel, mDetailsAuthorEmailLabel, mDetailsDateLabel})
         label->setTextFormat(Qt::PlainText);
 
-    ui->verticalLayout->addWidget(mCommitDetailsWidget);
     mCommitDetailsWidget->hide(); // Hide initially until a commit is selected!
 
     loadGroupMeta();
@@ -401,18 +367,27 @@ void MainWidget::processSettings(bool load)
   Settings->beginGroup("RetrGit");
 
   ui->treeWidget->processSettings(load);
+  if (mGitWidget) mGitWidget->processSettings(load);
 
   if (load) {
     // load settings
 
     // state of splitter
     ui->splitter->restoreState(Settings->value("SplitterList").toByteArray());
+    // Repository list | commit details: 50/50 unless the user resized it before
+    if (!ui->leftSplitter->restoreState(Settings->value("LeftSplitter").toByteArray()))
+        ui->leftSplitter->setSizes({1000, 1000});
+    // Commit message | changed files
+    if (!ui->detailsSplitter->restoreState(Settings->value("DetailsSplitter").toByteArray()))
+        ui->detailsSplitter->setSizes({1000, 1000});
 
   } else {
     // save settings
 
     // state of splitter
     Settings->setValue("SplitterList", ui->splitter->saveState());
+    Settings->setValue("LeftSplitter", ui->leftSplitter->saveState());
+    Settings->setValue("DetailsSplitter", ui->detailsSplitter->saveState());
   }
 
   Settings->endGroup();
@@ -683,20 +658,53 @@ void MainWidget::processPendingEvents()
     for (const auto &groupId : newPosts) checkNewPostNotices(groupId);
 }
 
-void MainWidget::showNotice(const QString &title, const QString &text)
+void MainWidget::showNotice(const QString &title, const QString &text, NoticeKind kind, const QString &pullGroupId)
 {
-    // A single non-modal notice: events never stack modal dialogs.
-    if (!mNotice) {
-        mNotice = new QMessageBox(QMessageBox::Information, title, text, QMessageBox::Ok, this);
-        mNotice->setAttribute(Qt::WA_DeleteOnClose);
-        mNotice->setModal(false);
-        mNotice->setTextFormat(Qt::PlainText);
-    } else {
-        mNotice->setWindowTitle(title);
-        mNotice->setText(text);
-    }
-    mNotice->show();
-    mNotice->raise();
+    // A bar above the tabs instead of a popup: never interrupts, newer notices replace older ones.
+    static const char *styles[] = {
+        "QFrame#noticeFrame { background: #eaf2fb; border: 1px solid #a9c8ec; border-radius: 4px; }",
+        "QFrame#noticeFrame { background: #e9f7ef; border: 1px solid #a3d9b8; border-radius: 4px; }",
+        "QFrame#noticeFrame { background: #fdecea; border: 1px solid #f1b0a9; border-radius: 4px; }"
+    };
+    ui->noticeFrame->setStyleSheet(styles[kind]);
+    mNoticeKind = kind;
+    ui->noticeTextLabel->setText(QString("<b>%1</b>&nbsp;&nbsp;%2")
+                                     .arg(title.toHtmlEscaped(), text.toHtmlEscaped().replace("\n", "<br/>")));
+    mNoticePullGroupId = pullGroupId;
+    ui->noticeActionButton->setVisible(!pullGroupId.isEmpty());
+    ui->noticeFrame->show();
+
+    // Errors stay until dismissed; everything else goes away by itself.
+    if (kind == NoticeError) mNoticeTimer->stop();
+    else mNoticeTimer->start(20000);
+}
+
+void MainWidget::hideNotice()
+{
+    mNoticeTimer->stop();
+    mNoticePullGroupId.clear();
+    ui->noticeFrame->hide();
+}
+
+void MainWidget::clearErrorNotice()
+{
+    if (mNoticeKind == NoticeError && ui->noticeFrame->isVisible())
+        hideNotice();
+}
+
+
+void MainWidget::onNoticeActionClicked()
+{
+    const QString groupId = mNoticePullGroupId;
+    hideNotice();
+    if (groupId.isEmpty() || !mGitWidget) return;
+    if (mGitWidget->groupId() != groupId)
+        ui->treeWidget->activateId(groupId, false); // show that repository first
+    // Let the selection reach the Working Directory tab, then pull there.
+    QPointer<GitWidget> git(mGitWidget);
+    QTimer::singleShot(0, this, [git, groupId]() {
+        if (git && git->groupId() == groupId) git->pull();
+    });
 }
 
 void MainWidget::checkNewPostNotices(const RsGxsGroupId &groupId)
@@ -729,12 +737,13 @@ void MainWidget::checkNewPostNotices(const RsGxsGroupId &groupId)
         }
     }
     if (!prNotices.isEmpty()) {
-        showNotice(tr("Pull Requests Updated"), prNotices.join("\n"));
+        showNotice(tr("Pull Requests Updated"), prNotices.join("\n"), NoticeSuccess);
         return;
     }
     if (isAdmin || groups.empty()) return;
 
-    bool hasUndownloaded = true;
+    // Only for repositories cloned into a working folder: there is nothing to pull otherwise.
+    bool hasUndownloaded = false;
     const QString localPath = QDir::cleanPath(loadRepoLocalPath(QString::fromStdString(groupId.toStdString())).trimmed());
     if (!localPath.isEmpty() && QDir(localPath).exists() && GitManager::isValidRepository(localPath.toStdString())) {
         std::vector<RsGitUpdate> updates;
@@ -750,7 +759,8 @@ void MainWidget::checkNewPostNotices(const RsGxsGroupId &groupId)
     if (hasUndownloaded) {
         const QString repoName = QString::fromUtf8(groups[0].mGroupName.c_str());
         showNotice(tr("New Updates Available"),
-            tr("The repository '%1' has new commits published by the owner. Please pull/sync to update your local files.").arg(repoName));
+            tr("'%1' has new commits published by the owner.").arg(repoName),
+            NoticeInfo, QString::fromStdString(groupId.toStdString()));
     }
 }
 
@@ -806,7 +816,8 @@ void MainWidget::groupListCustomPopupMenu(QPoint /*point*/)
         }
         if (unreadCount > 0) {
             contextMnu.addSeparator();
-            action = contextMnu.addAction(QIcon(), tr("Mark Repository as Read"), this, SLOT(markRepositoryAsRead()));
+            // markRepositoryAsRead() is a normal method, not a slot: SLOT() would silently not connect.
+            action = contextMnu.addAction(tr("Mark Repository as Read"), this, &MainWidget::markRepositoryAsRead);
             action->setEnabled(true);
         }
     }
@@ -996,18 +1007,17 @@ void MainWidget::hideCommitDetails()
     }
 }
 
-void MainWidget::logCloneAttempt(const QString &groupId, const QString &repoName, const QString &ownerId, const RsGxsId &ownId, const QString &localPath)
+void MainWidget::logCloneAttempt(const QString &groupId, const QString &repoName, const QString &ownerId, const QString &localPath)
 {
     PushesWidget::CloneRecord rec;
     rec.repoId = groupId;
     rec.repoName = repoName;
     rec.ownerId = ownerId;
-    rec.status = ownId.isNull() ? tr("GXS Identity missing. Initiating offline clone...") : tr("Requesting secure tunnel...");
+    rec.status = tr("Clone requested. Collecting the published packs...");
     rec.time = QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss");
 
     // Everything published is already in RetroGit's local copy (e.g. from a
-    // downloaded pack): clone from it directly instead of asking the owner,
-    // who may be offline.
+    // downloaded pack): clone from it directly instead of waiting for packs.
     const std::string cached = GitManager::getBareRepoPath(groupId.toStdString());
     std::set<std::string> published;
     std::vector<RsGitUpdate> updates;
@@ -1058,23 +1068,20 @@ void MainWidget::logCloneAttempt(const QString &groupId, const QString &repoName
         ui->rightPaneTabWidget->setCurrentWidget(mPushesWidget);
     }
 
-    bool success = false;
-    if (!ownId.isNull()) {
-        success = rsGit->requestCloneOverTunnel(RsGxsGroupId(groupId.toStdString()), RsGxsId(ownerId.toStdString()), ownId, localPath.toStdString());
-    } else {
-        success = rsGit->requestOfflineClone(RsGxsGroupId(groupId.toStdString()), localPath.toStdString());
-    }
+    // Repository data only comes from the owner's signed GXS updates and the
+    // packs they reference; there is no direct connection to the owner.
+    const bool success = rsGit->requestOfflineClone(RsGxsGroupId(groupId.toStdString()), localPath.toStdString());
 
     if (!success) {
         if (mPushesWidget && !mPushesWidget->getCloneHistory().empty()) {
-            mPushesWidget->getCloneHistory()[0].status = ownId.isNull() ? tr("Failed to initiate offline clone.") : tr("Failed to initiate request.");
+            mPushesWidget->getCloneHistory()[0].status = tr("Failed to start the clone.");
             mPushesWidget->updateClonesTable();
         }
-        QMessageBox::critical(this, tr("Clone Failed"), tr("Could not initiate clone request. Please check connections or GXS services."));
+        QMessageBox::critical(this, tr("Clone Failed"), tr("Could not start the clone. A clone of this repository may already be running."));
     }
 }
 
-void MainWidget::logPullAttempt(const QString &groupId, const QString &repoName, const QString &ownerId, const RsGxsId &ownId, const QString &localPath)
+void MainWidget::logPullAttempt(const QString &groupId, const QString &repoName, const QString &ownerId, const QString &localPath)
 {
     if (!rsGit) return;
     const std::string cached = GitManager::getBareRepoPath(groupId.toStdString());
@@ -1092,7 +1099,7 @@ void MainWidget::logPullAttempt(const QString &groupId, const QString &repoName,
         std::string error;
         if (GitManager::pullRepository(localPath.toStdString(), cached, &error)) {
             refreshCurrentRepo();
-            QMessageBox::information(this, tr("Working Folder Updated"), tr("The current branch is up to date with the locally stored repository."));
+            showNotice(tr("Working Folder Updated"), tr("The current branch is up to date with the locally stored repository."), NoticeSuccess);
         } else QMessageBox::warning(this, tr("Working Folder Not Updated"), QString::fromStdString(error));
         return;
     }
@@ -1100,7 +1107,7 @@ void MainWidget::logPullAttempt(const QString &groupId, const QString &repoName,
     rec.repoId = groupId;
     rec.repoName = repoName;
     rec.ownerId = ownerId;
-    rec.status = ownId.isNull() ? tr("GXS Identity missing. Initiating offline pull...") : tr("Requesting secure pull tunnel...");
+    rec.status = tr("Pull requested. Collecting the published packs...");
     rec.time = QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss");
 
     if (mPushesWidget) {
@@ -1108,19 +1115,14 @@ void MainWidget::logPullAttempt(const QString &groupId, const QString &repoName,
         ui->rightPaneTabWidget->setCurrentWidget(mPushesWidget);
     }
 
-    bool success = false;
-    if (!ownId.isNull()) {
-        success = rsGit->requestPullOverTunnel(RsGxsGroupId(groupId.toStdString()), RsGxsId(ownerId.toStdString()), ownId, localPath.toStdString());
-    } else {
-        success = rsGit->requestOfflinePull(RsGxsGroupId(groupId.toStdString()), localPath.toStdString());
-    }
+    const bool success = rsGit->requestOfflinePull(RsGxsGroupId(groupId.toStdString()), localPath.toStdString());
 
     if (!success) {
         if (mPushesWidget && !mPushesWidget->getCloneHistory().empty()) {
-            mPushesWidget->getCloneHistory()[0].status = ownId.isNull() ? tr("Failed to initiate offline pull.") : tr("Failed to initiate sync request.");
+            mPushesWidget->getCloneHistory()[0].status = tr("Failed to start the pull.");
             mPushesWidget->updateClonesTable();
         }
-        QMessageBox::critical(this, tr("Pull Failed"), ownId.isNull() ? tr("Failed to initiate offline pull.") : tr("Failed to initiate pull tunnel request."));
+        QMessageBox::critical(this, tr("Pull Failed"), tr("Could not start the pull. A pull of this repository may already be running."));
     }
 }
 
@@ -1157,7 +1159,7 @@ bool MainWidget::hashPackFile(const QString &tempFilePath, RsGxsFile &attachment
         return false;
     }
     TransferRequestFlags flags = RS_FILE_REQ_ANONYMOUS_ROUTING;
-    rsFiles->ExtraFileHash(tempFilePath.toStdString(), 3600 * 24 * 30, flags);
+    rsFiles->ExtraFileHash(tempFilePath.toStdString(), RETROGIT_PACK_SHARE_PERIOD, flags);
 
     FileInfo fi;
     // 60 s plus one second per MiB: large repositories take a while to hash,
@@ -1218,7 +1220,7 @@ void MainWidget::publishPackFile(const QString &groupId, const QString &packPath
         QFile::remove(packPath);
         uint32_t token;
         if (rsGit && rsGit->publishGitUpdate(token, update))
-            QMessageBox::information(this, tr("Push Successful"), tr("Local commits published to GXS network!"));
+            showNotice(tr("Push Successful"), tr("Local commits published to GXS network!"), NoticeSuccess);
         else
             QMessageBox::critical(this, tr("Push Failed"), tr("The repository update could not be queued for publication."));
         return;
@@ -1228,7 +1230,7 @@ void MainWidget::publishPackFile(const QString &groupId, const QString &packPath
     update.mFiles.push_back(attachment);
     uint32_t token;
     if (rsGit && rsGit->publishGitUpdate(token, update))
-        QMessageBox::information(this, tr("Push Queued"), tr("Repository update queued for publication."));
+        showNotice(tr("Push Queued"), tr("Repository update queued for publication."), NoticeInfo);
     (void)groupId;
 }
 
@@ -1302,7 +1304,7 @@ void MainWidget::hashAndPublishPackfile(const QString &groupId, const std::strin
     update.mFiles.push_back(attachment);
     uint32_t token;
     if (rsGit && rsGit->publishGitUpdate(token, update))
-        QMessageBox::information(this, tr("Push Queued"), tr("Repository update queued for publication."));
+        showNotice(tr("Push Queued"), tr("Repository update queued for publication."), NoticeInfo);
 }
 
 bool MainWidget::publishPullRequestWithPack(RsGitPullRequest &pr, const std::string &pack)
@@ -1408,10 +1410,24 @@ void MainWidget::fillChangedFilesTree(const std::vector<ChangedFileEntry> &entri
     mChangedFilesTree->setUpdatesEnabled(true);
 }
 
+void MainWidget::showCommitDetailsPane()
+{
+    mCommitDetailsWidget->show();
+
+    // A pane that was hidden when the layout was saved can come back with 0 height:
+    // give the repository list and the commit details half of the space each.
+    QList<int> sizes = ui->leftSplitter->sizes();
+    if (sizes.size() == 2 && sizes.at(1) <= 0) {
+        const int half = qMax(1, (sizes.at(0) + sizes.at(1)) / 2);
+        ui->leftSplitter->setSizes({half, half});
+    }
+}
+
 void MainWidget::showCommitDetails(const QString &fullHash, const QString &qRepoPath)
 {
     mCurrentCommitHash = fullHash;
     const quint64 requestId = ++mDetailsRequestId; // newer selections win
+    ui->detailsScrollArea->verticalScrollBar()->setValue(0);
     std::string repoPath = qRepoPath.toStdString();
     if (fullHash != "LOCAL_CHANGES" && !GitManager::hasCommit(repoPath, fullHash.toStdString()))
         repoPath = GitManager::getBareRepoPath(getSelectedGroupId().toStdString());
@@ -1426,7 +1442,7 @@ void MainWidget::showCommitDetails(const QString &fullHash, const QString &qRepo
         
         mDetailsBodyText->setText(tr("Uncommitted changes in the working directory."));
         mDetailsBodyText->setStyleSheet("color: #34495e; font-style: normal; font-size: 13px;");
-        mDetailsBodyText->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        mDetailsBodyText->setAlignment(Qt::AlignLeft | Qt::AlignTop);
         
         QDateTime now = QDateTime::currentDateTime();
         mDetailsDateLabel->setText(now.toString("yyyy-MM-dd hh:mm"));
@@ -1446,7 +1462,7 @@ void MainWidget::showCommitDetails(const QString &fullHash, const QString &qRepo
             loading->setFlags(Qt::ItemIsEnabled);
             mChangedFilesTree->addTopLevelItem(loading);
         }
-        mCommitDetailsWidget->show();
+        showCommitDetailsPane();
 
         // The status of a large working folder is slow: compute it in the background.
         QPointer<MainWidget> self(this);
@@ -1491,11 +1507,11 @@ void MainWidget::showCommitDetails(const QString &fullHash, const QString &qRepo
             if (body.empty()) {
                 mDetailsBodyText->setText(tr("<No description provided>"));
                 mDetailsBodyText->setStyleSheet("color: #777777; font-style: italic; font-size: 13px;");
-                mDetailsBodyText->setAlignment(Qt::AlignCenter);
+                mDetailsBodyText->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
             } else {
                 mDetailsBodyText->setText(QString::fromStdString(body));
                 mDetailsBodyText->setStyleSheet("color: #34495e; font-style: normal; font-size: 13px;");
-                mDetailsBodyText->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+                mDetailsBodyText->setAlignment(Qt::AlignLeft | Qt::AlignTop);
             }
             
             mDetailsDateLabel->setText(QString::fromStdString(date));
@@ -1505,7 +1521,7 @@ void MainWidget::showCommitDetails(const QString &fullHash, const QString &qRepo
             for (const GitCommitFileChange &change : changedFiles)
                 entries.push_back({QString::fromStdString(change.path), change.status, QString()});
             fillChangedFilesTree(entries, false);
-            mCommitDetailsWidget->show();
+            showCommitDetailsPane();
         } else {
             mCommitDetailsWidget->hide();
         }
@@ -1816,6 +1832,11 @@ void GxsIdTableItem::fillCallback(GxsIdDetailsType type, const RsIdentityDetails
     }
     item->mIconLabel->setPixmap(combinedPixmap);
     
+    item->setToolTip(makeToolTip(details, item->fontMetrics().height()));
+}
+
+QString GxsIdTableItem::makeToolTip(const RsIdentityDetails &details, int fontHeight)
+{
     QString t = GxsIdDetails::getComment(details);
     
     if (rsReputations) {
@@ -1837,13 +1858,13 @@ void GxsIdTableItem::fillCallback(GxsIdDetailsType type, const RsIdentityDetails
         pix = GxsIdDetails::makeDefaultIcon(details.mId, GxsIdDetails::LARGE);
     }
     
-    int S = item->fontMetrics().height();
+    const int S = fontHeight;
     QString embeddedImage;
     if (RsHtml::makeEmbeddedImage(pix.scaled(QSize(5*S, 5*S), Qt::KeepAspectRatio, Qt::SmoothTransformation).toImage(), embeddedImage, -1)) {
         embeddedImage.insert(embeddedImage.indexOf("src="), "style=\"float:left\" ");
         t = "<table><tr><td>" + embeddedImage + "</td><td>" + t + "</td></tr></table>";
     }
-    item->setToolTip(t);
+    return t;
 }
 
 void MainWidget::showPullRequests(const QString &groupId)
@@ -1873,6 +1894,42 @@ void MainWidget::showPullRequests(const QString &groupId)
         bar->setTabButton(1, QTabBar::RightSide, nullptr);
         bar->setTabButton(2, QTabBar::RightSide, nullptr);
     }
+}
+
+void MainWidget::showCommitHistory(const QString &groupId, const QString &branchOrTag)
+{
+    for (int i = 3; i < ui->rightPaneTabWidget->count(); ++i) {
+        auto history = qobject_cast<CommitHistoryWidget *>(ui->rightPaneTabWidget->widget(i));
+        if (history && history->groupId() == groupId) {
+            history->setBranchOrTag(branchOrTag);
+            ui->rightPaneTabWidget->setCurrentIndex(i);
+            return;
+        }
+    }
+
+    auto history = new CommitHistoryWidget(this, groupId, branchOrTag, ui->rightPaneTabWidget);
+    const int index = ui->rightPaneTabWidget->addTab(history, QIcon(":/images/commit-24_.png"), tr("Commits"));
+    ui->rightPaneTabWidget->setCurrentIndex(index);
+
+    // Keep the three core tabs without close button
+    if (QTabBar *bar = ui->rightPaneTabWidget->findChild<QTabBar*>()) {
+        for (int i = 0; i < 3 && i < bar->count(); ++i)
+            bar->setTabButton(i, QTabBar::RightSide, nullptr);
+    }
+}
+
+void MainWidget::showMilestones(const QString &groupId)
+{
+    for (int i = 3; i < ui->rightPaneTabWidget->count(); ++i) {
+        auto milestones = qobject_cast<MilestonesWidget *>(ui->rightPaneTabWidget->widget(i));
+        if (milestones && milestones->groupId() == groupId) {
+            ui->rightPaneTabWidget->setCurrentIndex(i);
+            return;
+        }
+    }
+    auto milestones = new MilestonesWidget(groupId, this, ui->rightPaneTabWidget);
+    const int index = ui->rightPaneTabWidget->addTab(milestones, QIcon(":/images/milestone.png"), tr("Milestones"));
+    ui->rightPaneTabWidget->setCurrentIndex(index);
 }
 
 void MainWidget::showPullRequestDetails(const QString &groupId, const RsGxsMessageId &msgId)

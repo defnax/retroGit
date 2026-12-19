@@ -36,6 +36,8 @@ struct GitCommitInfo {
     std::string date;
     std::string full_hash;
     std::string email;
+    int64_t time = 0; // author time, seconds since epoch
+    std::vector<std::string> parents; // full hashes (filled by getCommitLog)
 };
 
 struct GitDiffLine {
@@ -163,6 +165,26 @@ public:
      * @brief Retrieve the commit log from the repository.
      */
     static bool getCommitLog(const std::string& repoPath, std::vector<GitCommitInfo>& commits, const std::string& branchOrTag = "");
+    /** Newest commit that changed each of these files and each folder containing
+     *  them (like GitHub's file list), walking at most maxCommits commits back from
+     *  branchOrTag. Paths not found in that range are left out. */
+    static bool getLastCommits(const std::string& repoPath, const std::string& branchOrTag,
+                               const std::vector<std::string>& files,
+                               std::map<std::string, GitCommitInfo>& lastCommits,
+                               const std::function<bool()>& canceled = nullptr, size_t maxCommits = 20000);
+
+    /**
+     * @brief Commit history of a branch/tag, newest first (by commit time).
+     * @param skip       number of matching commits to skip (paging)
+     * @param limit      maximum number of commits to return (0 = only count)
+     * @param author     if not empty, only commits whose author name or email equals it
+     * @param total      if set, receives the number of matching commits
+     * @param authors    if set, receives all author names of the branch (ignores the filter)
+     */
+    static bool getCommitHistory(const std::string& repoPath, std::vector<GitCommitInfo>& commits,
+                                 const std::string& branchOrTag, size_t skip, size_t limit,
+                                 const std::string& author = "", size_t* total = nullptr,
+                                 std::set<std::string>* authors = nullptr);
 
     /**
      * @brief Retrieve all commit SHAs present in the repository (across all references).
@@ -211,11 +233,6 @@ public:
      */
     static bool unpackPackfileFromFile(const std::string& repoPath, const std::string& packfilePath, const std::map<std::string, std::string>& refUpdates,
                                        const ProgressFn& progress = ProgressFn());
-
-    /**
-     * @brief Create a packfile from the local repository and return ref updates.
-     */
-    static bool createPackfile(const std::string &repoPath, std::string &packfileData, std::map<std::string, std::string> &refUpdates, const std::set<std::string>& known = {});
 
     /**
      * @brief Create a packfile for a specific reference (branch).

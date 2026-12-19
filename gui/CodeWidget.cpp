@@ -39,6 +39,14 @@
 #include <QLineEdit>
 #include <QAbstractItemView>
 #include <retroshare/rsinit.h>
+#include <QPointer>
+#include <QLocale>
+#include <QToolButton>
+#include <QDateTime>
+#include <QHeaderView>
+#include <QTreeWidgetItemIterator>
+#include "util/qtthreadsutils.h"
+#include <util/rsthreads.h>
 
 extern RsGit *rsGit;
 
@@ -72,13 +80,29 @@ CodeWidget::CodeWidget(MainWidget *mainWidget, QWidget *parent)
     mRepoAuthorLabel = ui->mRepoAuthorLabel;
     mRepoMessageLabel = ui->mRepoMessageLabel;
     mRepoHashLabel = ui->mRepoHashLabel;
+    // Like GitHub: the hash of the latest commit opens that commit.
+    connect(mRepoHashLabel, &QLabel::linkActivated, this, [this](const QString &fullHash) {
+        openCommit(fullHash);
+    });
     mRepoDateLabel = ui->mRepoDateLabel;
-    mRepoCommitCountLabel = ui->mRepoCommitCountLabel;
 
     ui->mRepoBrowserList->setContextMenuPolicy(Qt::CustomContextMenu);
-    ui->mRepoBrowserList->setHeaderHidden(true);
+    QHeaderView *browserHeader = ui->mRepoBrowserList->header();
+    browserHeader->setSectionResizeMode(0, QHeaderView::Interactive);
+    browserHeader->setSectionResizeMode(1, QHeaderView::Stretch);
+    browserHeader->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    browserHeader->resizeSection(0, 260);
     connect(ui->mRepoBrowserList, &QTreeWidget::customContextMenuRequested, this, &CodeWidget::onRepoBrowserContextMenu);
-    connect(ui->mRepoBrowserList, &QTreeWidget::itemDoubleClicked, this, &CodeWidget::openSelectedFile);
+    connect(ui->mBtnCommitHistory, &QToolButton::clicked, this, &CodeWidget::onCommitHistoryClicked);
+    ui->mBtnCommitHistory->hide();
+    // Like GitHub: the last commit message of a file or folder opens that commit.
+    connect(ui->mRepoBrowserList, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *item, int column) {
+        if (item && column == 1) openCommit(item->data(1, Qt::UserRole).toString());
+    });
+    connect(ui->mRepoBrowserList, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item, int column) {
+        if (item && column == 1 && !item->data(1, Qt::UserRole).toString().isEmpty()) return; // opened its commit
+        openSelectedFile();
+    });
     connect(ui->mBtnOpenFolder, &QPushButton::clicked, this, &CodeWidget::onOpenFolderClicked);
     connect(ui->mBtnCreateBranch, &QPushButton::clicked, this, &CodeWidget::onCreateBranchClicked);
     connect(ui->mBtnPullRequests, &QPushButton::clicked, this, &CodeWidget::onPullRequestsClicked);
@@ -125,6 +149,7 @@ CodeWidget::CodeWidget(MainWidget *mainWidget, QWidget *parent)
 
 CodeWidget::~CodeWidget()
 {
+    if (mLastCommitsCancel) *mLastCommitsCancel = true;
     delete ui;
 }
 
@@ -146,12 +171,7 @@ void CodeWidget::clear()
     ui->mTagCountLabel->setText("0 Tags");
     mGroupId.clear();
     mSelectedBranchOrTag.clear();
-    if (mRepoAvatarLabel) mRepoAvatarLabel->clear();
-    if (mRepoAuthorLabel) mRepoAuthorLabel->clear();
-    if (mRepoMessageLabel) mRepoMessageLabel->clear();
-    if (mRepoHashLabel) mRepoHashLabel->clear();
-    if (mRepoDateLabel) mRepoDateLabel->clear();
-    if (mRepoCommitCountLabel) mRepoCommitCountLabel->clear();
+    clearRepoSummary();
 }
 
 void CodeWidget::setGroupId(const QString &groupId)
@@ -172,12 +192,7 @@ void CodeWidget::refresh()
     // Reset repository summary before loading the newly selected repository.
     // Otherwise values from the previous repository remain visible when the
     // new repository has no commits or is still being populated.
-    if (mRepoAvatarLabel) mRepoAvatarLabel->clear();
-    if (mRepoAuthorLabel) mRepoAuthorLabel->clear();
-    if (mRepoMessageLabel) mRepoMessageLabel->clear();
-    if (mRepoHashLabel) mRepoHashLabel->clear();
-    if (mRepoDateLabel) mRepoDateLabel->clear();
-    if (mRepoCommitCountLabel) mRepoCommitCountLabel->clear();
+    clearRepoSummary();
 
     // Check if user is Admin of the repository
     bool isAdmin = false;
@@ -186,8 +201,14 @@ void CodeWidget::refresh()
     if (rsGit && rsGit->getGroups(groupIds, groups) && !groups.empty()) {
         uint32_t flags = groups[0].mMeta.mSubscribeFlags;
         isAdmin = IS_GROUP_ADMIN(flags);
-        if (mRepoAvatarLabel)
-            mRepoAvatarLabel->setPixmap(GxsIdDetails::makeDefaultIcon(groups[0].mMeta.mAuthorId, GxsIdDetails::SMALL));
+        mRepoOwnerId = groups[0].mMeta.mAuthorId;
+        if (mRepoAvatarLabel) {
+            mRepoAvatarLabel->setPixmap(GxsIdDetails::makeDefaultIcon(mRepoOwnerId, GxsIdDetails::SMALL));
+            if (mRepoOwnerId.isNull())
+                mRepoAvatarLabel->setToolTip(tr("Repository owner: anonymous"));
+            else
+                GxsIdDetails::process(mRepoOwnerId, &CodeWidget::ownerIdFillCallback, this);
+        }
     }
 
     QString rawPath = mMainWidget->getLocalPath();
@@ -303,9 +324,27 @@ void CodeWidget::refresh()
         const QString date = QString::fromStdString(latest.date).toHtmlEscaped();
         mRepoAuthorLabel->setText(author);
         mRepoMessageLabel->setText(message);
-        mRepoHashLabel->setText(hash);
+        const QString fullHash = QString::fromStdString(latest.full_hash.empty() ? latest.hash : latest.full_hash);
+        mRepoHashLabel->setText(QString("<a href=\"%1\">%2</a>").arg(fullHash.toHtmlEscaped(), hash));
+        mRepoHashLabel->setToolTip(tr("View commit %1").arg(fullHash.toHtmlEscaped()));
         mRepoDateLabel->setText(date);
-        mRepoCommitCountLabel->setText(tr("%1 Commits").arg(summaryCommits.size()));
+        // The full count needs a walk over the whole history: compute it in the background.
+        ui->mBtnCommitHistory->setText(tr("Commits"));
+        ui->mBtnCommitHistory->show();
+        const quint64 requestId = ++mCountRequestId;
+        const std::string countPath = bareRepoPath;
+        const std::string countRef = mSelectedBranchOrTag.toStdString();
+        QPointer<CodeWidget> self(this);
+        RsThread::async([self, requestId, countPath, countRef]() {
+            std::vector<GitCommitInfo> none;
+            size_t total = 0;
+            const bool ok = GitManager::getCommitHistory(countPath, none, countRef, 0, 0, "", &total);
+            RsQThreadUtils::postToObject([self, requestId, ok, total]() {
+                if (!self || requestId != self->mCountRequestId || !ok) return;
+                self->ui->mBtnCommitHistory->setText(total == 1 ? tr("1 Commit")
+                    : tr("%1 Commits").arg(QLocale().toString(qulonglong(total))));
+            }, qApp);
+        });
     } else {
         mRepoMessageLabel->setText(tr("No commits available"));
     }
@@ -314,6 +353,43 @@ void CodeWidget::refresh()
     if (mMainWidget) {
         mMainWidget->refreshGitWidget();
     }
+}
+
+void CodeWidget::clearRepoSummary()
+{
+    mRepoOwnerId.clear();
+    ++mCountRequestId; // drop a commit count still being computed
+    ui->mBtnCommitHistory->setText(QString());
+    ui->mBtnCommitHistory->hide();
+    for (QLabel *label : {mRepoAvatarLabel, mRepoAuthorLabel, mRepoMessageLabel,
+                          mRepoHashLabel, mRepoDateLabel}) {
+        if (!label) continue;
+        label->clear();
+        label->setToolTip(QString());
+    }
+}
+
+void CodeWidget::ownerIdFillCallback(GxsIdDetailsType type, const RsIdentityDetails &details, QObject *object, const QVariant &)
+{
+    CodeWidget *self = qobject_cast<CodeWidget*>(object);
+    if (!self || !self->mRepoAvatarLabel) return;
+    if (details.mId != self->mRepoOwnerId) return; // another repository was selected meanwhile
+
+    if (type == GXS_ID_DETAILS_TYPE_DONE) {
+        QPixmap pix;
+        if (details.mAvatar.mSize > 0 &&
+            GxsIdDetails::loadPixmapFromData(details.mAvatar.mData, details.mAvatar.mSize, pix, GxsIdDetails::SMALL))
+            self->mRepoAvatarLabel->setPixmap(pix);
+    }
+
+    const QString tip = GxsIdTableItem::makeToolTip(details, self->fontMetrics().height());
+    self->mRepoAvatarLabel->setToolTip(tr("Repository owner") + "<br/>" + tip);
+}
+
+void CodeWidget::onCommitHistoryClicked()
+{
+    if (mMainWidget && !mGroupId.isEmpty())
+        mMainWidget->showCommitHistory(mGroupId, mSelectedBranchOrTag);
 }
 
 void CodeWidget::handleGitEvent(const RsGitEvent *e)
@@ -419,6 +495,8 @@ void CodeWidget::openSelectedFile()
 
 void CodeWidget::populateRepoBrowser(const QString &branchOrTag)
 {
+    ++mLastCommitsRequestId; // results for the previous list are dropped
+    if (mLastCommitsCancel) *mLastCommitsCancel = true;
     ui->mRepoBrowserList->clear();
     if (mGroupId.isEmpty()) return;
 
@@ -459,6 +537,7 @@ void CodeWidget::populateRepoBrowser(const QString &branchOrTag)
                     newFolderItem->setText(0, parts[i]);
                     newFolderItem->setIcon(0, folderIcon);
                     newFolderItem->setData(0, Qt::UserRole, ""); // Empty marks it as a folder
+                    newFolderItem->setData(0, Qt::UserRole + 1, currentPath);
                     folderItems[currentPath] = newFolderItem;
                     parentItem = newFolderItem;
                 }
@@ -480,6 +559,7 @@ void CodeWidget::populateRepoBrowser(const QString &branchOrTag)
 
         // Sort items: folders on top, then alphabetical order
         ui->mRepoBrowserList->sortItems(0, Qt::AscendingOrder);
+        loadLastCommits(bareRepoPath, branchOrTag, files);
     }
 }
 
@@ -546,7 +626,7 @@ void CodeWidget::onCreateBranchClicked()
 
         // 3. Create the new branch and switch HEAD to it
         if (GitManager::createBranch(bareRepoPath, newBranchName.toStdString(), sourceBranchName.toStdString())) {
-            QMessageBox::information(this, tr("Success"), tr("Branch '%1' created in your working folder. Commit and publish to share it.").arg(newBranchName));
+            mMainWidget->showNotice(tr("Branch Created"), tr("Branch '%1' created in your working folder. Commit and publish to share it.").arg(newBranchName), MainWidget::NoticeSuccess);
             refresh();
             mMainWidget->refreshGitWidget();
         } else {
@@ -561,4 +641,67 @@ void CodeWidget::onPullRequestsClicked()
     mMainWidget->showPullRequests(mGroupId);
 }
 
+namespace {
+// "5 months ago", like GitHub.
+QString relativeDate(qint64 when)
+{
+    if (when <= 0) return QString();
+    const qint64 age = qMax<qint64>(0, QDateTime::currentSecsSinceEpoch() - when);
+    const auto ago = [](qint64 n, const QString &one, const QString &many) {
+        return n == 1 ? one : many.arg(n);
+    };
+    if (age < 60) return CodeWidget::tr("just now");
+    if (age < 3600) return ago(age / 60, CodeWidget::tr("1 minute ago"), CodeWidget::tr("%1 minutes ago"));
+    if (age < 86400) return ago(age / 3600, CodeWidget::tr("1 hour ago"), CodeWidget::tr("%1 hours ago"));
+    if (age < 2 * 86400) return CodeWidget::tr("yesterday");
+    if (age < 30 * 86400) return CodeWidget::tr("%1 days ago").arg(age / 86400);
+    if (age < 60 * 86400) return CodeWidget::tr("last month");
+    if (age < 365 * 86400) return CodeWidget::tr("%1 months ago").arg(age / (30 * 86400));
+    if (age < 2 * 365 * 86400) return CodeWidget::tr("last year");
+    return CodeWidget::tr("%1 years ago").arg(age / (365 * 86400));
+}
+}
 
+void CodeWidget::openCommit(const QString &fullHash)
+{
+    if (!mMainWidget || mGroupId.isEmpty() || fullHash.isEmpty()) return;
+    mMainWidget->showCommitDetails(fullHash, QString::fromStdString(GitManager::getBareRepoPath(mGroupId.toStdString())));
+    mMainWidget->showDiffForCommit(fullHash);
+}
+
+void CodeWidget::loadLastCommits(const std::string &repoPath, const QString &branchOrTag, const std::vector<std::string> &files)
+{
+    const quint64 requestId = mLastCommitsRequestId;
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    mLastCommitsCancel = cancel;
+    const std::string ref = branchOrTag.toStdString();
+    QPointer<CodeWidget> self(this);
+
+    // A long history walk: never on the GUI thread.
+    RsThread::async([self, requestId, cancel, repoPath, ref, files]() {
+        std::map<std::string, GitCommitInfo> lastCommits;
+        if (!GitManager::getLastCommits(repoPath, ref, files, lastCommits, [cancel]() { return cancel->load(); }) ||
+            cancel->load())
+            return;
+        RsQThreadUtils::postToObject([self, requestId, lastCommits]() {
+            if (!self || requestId != self->mLastCommitsRequestId) return;
+            for (QTreeWidgetItemIterator it(self->ui->mRepoBrowserList); *it; ++it) {
+                QTreeWidgetItem *item = *it;
+                QString path = item->data(0, Qt::UserRole).toString();
+                if (path.isEmpty()) path = item->data(0, Qt::UserRole + 1).toString(); // folder
+                const auto found = lastCommits.find(path.toStdString());
+                if (found == lastCommits.end()) continue;
+                const GitCommitInfo &commit = found->second;
+                const QString message = QString::fromStdString(commit.message);
+                const QString date = QString::fromStdString(commit.date);
+                item->setText(1, message);
+                item->setData(1, Qt::UserRole, QString::fromStdString(commit.full_hash));
+                item->setToolTip(1, CodeWidget::tr("%1\n%2, %3, %4\nClick to view this commit.")
+                                        .arg(message, QString::fromStdString(commit.author), date,
+                                             QString::fromStdString(commit.hash)));
+                item->setText(2, relativeDate(commit.time));
+                item->setToolTip(2, date);
+            }
+        }, qApp);
+    });
+}

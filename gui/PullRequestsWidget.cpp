@@ -19,7 +19,11 @@
  ********************************************************************************/
 
 #include "PullRequestsWidget.h"
+#include "PullRequestNumbers.h"
 #include <QTimer>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
 #include <set>
 #include "gui/settings/rsharesettings.h"
 #include <QInputDialog>
@@ -52,6 +56,12 @@ PullRequestsWidget::PullRequestsWidget(const QString &groupId, MainWidget *mainW
     , mGroupId(groupId)
 {
     ui->setupUi(this);
+    auto milestones = new QPushButton(tr("Milestones"), this);
+    milestones->setIcon(QIcon(":/images/milestone.png"));
+    ui->topRowLayout->insertWidget(ui->topRowLayout->count() - 1, milestones);
+    connect(milestones, &QPushButton::clicked, this, [this]() {
+        if (mMainWidget) mMainWidget->showMilestones(mGroupId);
+    });
 
     // New PR button styling (GitHub-like green)
     ui->mBtnNewPR->setStyleSheet("QPushButton { background-color: #2da44e; color: white; border-radius: 6px; padding: 6px 12px; font-weight: bold; border: 1px solid rgba(27, 31, 36, 0.15); }"
@@ -126,7 +136,7 @@ void PullRequestsWidget::onNewPRClicked()
         }
     }
     if (sources.empty() || target.mMeta.mGroupId.isNull()) {
-        QMessageBox::information(this, tr("Create Pull Request"), tr("Fork this repository first, then commit changes in your fork. The upstream repository must remain subscribed."));
+        mMainWidget->showNotice(tr("Create Pull Request"), tr("Fork this repository first, then commit changes in your fork. The upstream repository must remain subscribed."), MainWidget::NoticeInfo);
         return;
     }
     int index = 0;
@@ -192,7 +202,7 @@ void PullRequestsWidget::onNewPRClicked()
         return;
     }
     if (mMainWidget->publishPullRequestWithPack(pr, pack)) {
-        QMessageBox::information(this, tr("Pull Request Queued"), tr("Your pull request was queued for publication to the upstream repository."));
+        mMainWidget->showNotice(tr("Pull Request Queued"), tr("Your pull request was queued for publication to the upstream repository."), MainWidget::NoticeInfo);
         mMainWidget->showPullRequests(QString::fromStdString(targetId.toStdString()));
     } else QMessageBox::critical(this, tr("Create Pull Request"), tr("Could not queue the pull request. Check the RetroGit debug log for 'RetroGit PR DEBUG' messages."));
 }
@@ -240,13 +250,25 @@ void PullRequestsWidget::populatePRList()
         return;
     }
 
+    // Numbered from the complete list so numbers match every other view.
+    const auto prNumbers = pullRequestNumbers(pullRequests);
+
     // Determine admin status
     bool isAdmin = false;
+    QMap<QString, QString> milestoneTitles;
     std::list<RsGxsGroupId> groupIds({RsGxsGroupId(mGroupId.toStdString())});
     std::vector<RsGitGroup> groups;
     if (rsGit->getGroups(groupIds, groups) && !groups.empty()) {
         uint32_t flags = groups[0].mMeta.mSubscribeFlags;
         isAdmin = IS_GROUP_ADMIN(flags);
+        const auto data = QJsonDocument::fromJson(QByteArray::fromStdString(groups[0].mMilestones)).object();
+        if (data.value("version").toInt() == 1) {
+            for (const auto &value : data.value("milestones").toArray()) {
+                const auto milestone = value.toObject();
+                for (const auto &id : milestone.value("pullRequests").toArray())
+                    milestoneTitles[id.toString()] = milestone.value("title").toString();
+            }
+        }
     }
 
     int openCount = 0;
@@ -334,7 +356,9 @@ void PullRequestsWidget::populatePRList()
         ui->mPRTable->setCellWidget(i, 0, lblIcon);
 
         // Column 1: Info (Title & description metadata)
-        QString titleStr = QString::fromStdString(pr.mTitle);
+        const auto numberIt = prNumbers.find(pr.mMeta.mMsgId);
+        const int prNumber = numberIt != prNumbers.end() ? numberIt->second : i + 1;
+        QString titleStr = tr("#%1 %2").arg(prNumber).arg(QString::fromStdString(pr.mTitle));
         QString authorName = QString::fromStdString(pr.mMeta.mAuthorId.toStdString().substr(0, 8));
         if (rsIdentity && !pr.mMeta.mAuthorId.isNull()) {
             RsIdentityDetails identity;
@@ -342,18 +366,20 @@ void PullRequestsWidget::populatePRList()
                 authorName = QString::fromStdString(identity.mNickname);
         }
         QString detailsStr = tr("#%1 opened %2 by %3 from %4 into %5")
-            .arg(i + 1)
+            .arg(prNumber)
             .arg(QDateTime::fromSecsSinceEpoch(static_cast<qint64>(pr.mMeta.mPublishTs)).toString("yyyy-MM-dd HH:mm"))
             .arg(authorName.toHtmlEscaped())
             .arg(QString::fromStdString(pr.mSourceBranch))
             .arg(QString::fromStdString(pr.mTargetBranch));
 
+        if (milestoneTitles.contains(msgIdStr))
+            detailsStr += tr(" | Milestone: %1").arg(milestoneTitles.value(msgIdStr));
         QTableWidgetItem *itemInfo = new QTableWidgetItem("  " + titleStr + "\n  " + detailsStr);
         QFont infoFont = itemInfo->font();
         infoFont.setBold(true);
         itemInfo->setFont(infoFont);
         itemInfo->setToolTip(tr("<b>Pull Request #%1</b><br>Author: <b>%2</b><br>Identity: %3<br><i>Hover the author avatar for the RetroShare profile.</i>")
-            .arg(i + 1).arg(authorName.toHtmlEscaped())
+            .arg(prNumber).arg(authorName.toHtmlEscaped())
             .arg(QString::fromStdString(pr.mMeta.mAuthorId.toStdString()).toHtmlEscaped()));
         QFont font = itemInfo->font();
         font.setBold(pr.mMeta.mMsgStatus & GXS_SERV::GXS_MSG_STATUS_GUI_UNREAD);

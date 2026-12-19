@@ -6,6 +6,19 @@ greaterThan(QT_MAJOR_VERSION, 4) {
 }
 
 
+############################ RetroGit own version ################################
+# Version numbers are in retrogit_version.h.in; the git commit is read here.
+RETROGIT_GIT_REV = 0000000
+exists($$PWD/.git/HEAD) {
+	RETROGIT_GIT_SHA = $$cat($$PWD/.git/HEAD)
+	contains(RETROGIT_GIT_SHA, "ref:"): RETROGIT_GIT_SHA = $$cat($$PWD/.git/$$last(RETROGIT_GIT_SHA))
+	!isEmpty(RETROGIT_GIT_SHA): RETROGIT_GIT_REV = $$str_member($$RETROGIT_GIT_SHA, 0, 6)
+	# re-run qmake on the next "make" after a commit, pull or checkout
+	QMAKE_INTERNAL_INCLUDED_FILES += $$PWD/.git/HEAD $$PWD/.git/logs/HEAD
+}
+QMAKE_SUBSTITUTES += retrogit_version.h.in
+INCLUDEPATH += $$OUT_PWD
+
 CONFIG += qt uic qrc resources
 DESTDIR = lib
 TARGET = RetroGit
@@ -64,12 +77,15 @@ SOURCES = RetroGitPlugin.cpp               \
           gui/GitUserNotify.cpp \
           gui/GitWidget.cpp \
           gui/CodeWidget.cpp \
+          gui/CommitHistoryWidget.cpp \
           gui/PullRequestsWidget.cpp \
+          gui/MilestonesWidget.cpp \
+          gui/MilestoneDialog.cpp \
           gui/PullRequestDetailsWidget.cpp \
+          gui/CommitGraph.cpp \
           gui/PushesWidget.cpp
 
 HEADERS = RetroGitPlugin.h                 \
-          services/TunnelTransfer.h \
           services/p3Git.h            \
           services/rsGitItems.h       \
           services/GitManager.h       \
@@ -83,16 +99,24 @@ HEADERS = RetroGitPlugin.h                 \
           gui/GitUserNotify.h \
           gui/GitWidget.h \
           gui/CodeWidget.h \
+          gui/CommitHistoryWidget.h \
           gui/PullRequestsWidget.h \
+          gui/MilestonesWidget.h \
+          gui/MilestoneDialog.h \
+          gui/PullRequestNumbers.h \
           gui/PullRequestDetailsWidget.h \
+          gui/CommitGraph.h \
           gui/PushesWidget.h
 
 FORMS += \
           gui/MainWidget.ui \
           gui/GitWidget.ui \
           gui/CodeWidget.ui \
+          gui/CommitHistoryWidget.ui \
           gui/PullRequestsWidget.ui \
+          gui/MilestonesWidget.ui \
+          gui/MilestoneDialog.ui \
           gui/PullRequestDetailsWidget.ui \
           gui/PushesWidget.ui \
 
-RESOURCES = gui/images.qrc
+RESOURCES = gui/RetroGit_images.qrc

@@ -39,11 +39,12 @@ extern RsGit *rsGit;
 
 static const uint32_t CONFIG_TYPE_RetroGit_PLUGIN = 0xe001;
 
-#define RETRO_GIT_GXS_TUNNEL_SERVICE_ID 0xE001
-
 /** Largest pack sent inside a GXS message; bigger packs are attached as files.
  *  Keeps every RetroGit message well below RetroShare's 262143 byte item limit. */
 static const size_t RETROGIT_MAX_INLINE_PACK = 180000;
+// Published packs stay shared (anonymous routing) this long, by the publisher and
+// by everyone who downloaded them: longer than GXS keeps the update messages (~1 year).
+static const uint32_t RETROGIT_PACK_SHARE_PERIOD = 3600 * 24 * 730;
 /** Longest pull request description accepted for publication. */
 static const size_t RETROGIT_MAX_DESCRIPTION = 16000;
 
@@ -55,6 +56,8 @@ struct RsGitGroup : public RsGxsGenericGroupData
       std::string mGroupName;
       std::string mGroupDescription;
     RsGxsGroupId mUpstreamGroupId;
+    // Versioned JSON milestone definitions and PR assignments, signed with the group.
+    std::string mMilestones;
 };
 
 struct RsGitUpdate
@@ -119,9 +122,6 @@ class RsGit
 public:
     virtual ~RsGit() {}
 
-    virtual bool requestCloneOverTunnel(const RsGxsGroupId &groupId, const RsGxsId &toId, const RsGxsId &ownId, const std::string &localPath) = 0;
-    virtual bool requestPullOverTunnel(const RsGxsGroupId &groupId, const RsGxsId &toId, const RsGxsId &ownId, const std::string &localPath) = 0;
-
     virtual bool requestOfflineClone(const RsGxsGroupId &groupId, const std::string &localPath) = 0;
     virtual bool requestOfflinePull(const RsGxsGroupId &groupId, const std::string &localPath) = 0;
 
@@ -140,6 +140,7 @@ public:
     // Blocking Interfaces.
     virtual bool createGroup(RsGitGroup &group) = 0;
     virtual bool updateGroup(RsGitGroup &group) = 0;
+    virtual bool updateMilestones(const RsGxsGroupId &groupId, const std::string &expected, const std::string &data) = 0;
 
     /**
      * @brief Publish a Git Push/Update (Packfile + Refs) to a Repository.
