@@ -141,6 +141,12 @@ public:
      * @brief Check out a local branch.
      */
     static bool checkoutBranch(const std::string& repoPath, const std::string& branchName);
+    /** True when branchOrTag names a branch or tag of the repository. */
+    static bool hasBranchOrTag(const std::string& repoPath, const std::string& branchOrTag);
+    /** The repository to read branchOrTag from: the working folder when it has it,
+     *  otherwise RetroGit's copy (e.g. a branch published after the clone). */
+    static std::string repoForBranch(const std::string& workingPath, const std::string& barePath,
+                                     const std::string& branchOrTag);
 
     /**
      * @brief Create a new branch pointing to a source branch.
