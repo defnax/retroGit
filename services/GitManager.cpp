@@ -1538,12 +1538,14 @@ bool GitManager::pullRepository(const std::string& localPath, const std::string&
     int err = localSource ? git_remote_create_anonymous(&remote, repo, normalizePath(sourcePath).c_str())
                           : git_remote_lookup(&remote, repo, "origin");
     if (err != 0) return fail("No repository source is available for pulling.");
-    std::string spec = "+refs/heads/" + branch + ":refs/remotes/retrogit/" + branch;
+    // Every published branch, so new ones reach the working folder too (as
+    // retrogit/<branch>); only the current branch is updated below.
+    std::string spec = "+refs/heads/*:refs/remotes/retrogit/*";
     char *specPtr = &spec[0]; git_strarray specs{&specPtr, 1};
     git_fetch_options options = GIT_FETCH_OPTIONS_INIT;
     err = git_remote_fetch(remote, &specs, &options, "RetroGit pull");
     git_remote_free(remote);
-    if (err != 0) return fail("Could not fetch the current branch from the repository source.");
+    if (err != 0) return fail("Could not fetch the published branches from the repository source.");
     git_oid target;
     if (git_reference_name_to_id(&target, repo, ("refs/remotes/retrogit/" + branch).c_str()) != 0)
         return fail("The current branch has not been published. No other branch was substituted.");
@@ -2365,4 +2367,32 @@ bool GitManager::getLastCommits(const std::string& repoPath, const std::string& 
     git_revwalk_free(walker);
     git_repository_free(repo);
     return true;
+}
+
+bool GitManager::hasBranchOrTag(const std::string& repoPath, const std::string& branchOrTag)
+{
+    if (branchOrTag.empty()) return false;
+    git_repository *repo = nullptr;
+    if (git_repository_open(&repo, normalizePath(repoPath).c_str()) != 0) return false;
+    const std::vector<std::string> candidates = branchOrTag.rfind("refs/", 0) == 0
+        ? std::vector<std::string>{branchOrTag}
+        : std::vector<std::string>{"refs/heads/" + branchOrTag, "refs/tags/" + branchOrTag};
+    bool found = false;
+    for (const auto& candidate : candidates) {
+        git_reference *ref = nullptr;
+        if (git_reference_lookup(&ref, repo, candidate.c_str()) == 0) found = true;
+        git_reference_free(ref);
+        if (found) break;
+    }
+    git_repository_free(repo);
+    return found;
+}
+
+std::string GitManager::repoForBranch(const std::string& workingPath, const std::string& barePath,
+                                      const std::string& branchOrTag)
+{
+    if (workingPath.empty() || !isValidRepository(workingPath)) return barePath;
+    if (branchOrTag.empty() || workingPath == barePath || hasBranchOrTag(workingPath, branchOrTag))
+        return workingPath;
+    return hasBranchOrTag(barePath, branchOrTag) ? barePath : workingPath;
 }
