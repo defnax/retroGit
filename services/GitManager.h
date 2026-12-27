@@ -192,6 +192,11 @@ public:
                                  const std::string& author = "", size_t* total = nullptr,
                                  std::set<std::string>* authors = nullptr);
 
+    /** Visit the commits of all branches, newest first, with their complete message.
+     *  Stops after maxCommits. Returns false if the repository can't be read. */
+    static bool visitCommits(const std::string& repoPath, size_t maxCommits,
+                             const std::function<void(const GitCommitInfo& commit, const std::string& message)>& visit);
+
     /**
      * @brief Retrieve all commit SHAs present in the repository (across all references).
      */

@@ -17,6 +17,7 @@ RetroGit is a decentralized Git collaboration plugin for RetroShare.
 - Download repository packs and update working folders.
 - Show repository, commit, pull-request, and notification status.
 - Display author identities and avatars from RetroShare.
+- Work together with the [BugShare](docs/PluginLink.md) plugin, if it is installed: show the issues that a commit mentions.
 - Transfer repositories only through signed GXS updates and their attached packs.
 - Optional debug logging for diagnosing synchronization and pull-request issues.
 

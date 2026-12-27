@@ -70,6 +70,7 @@ SOURCES = RetroGitPlugin.cpp               \
           services/GitManager.cpp \
           gui/MainWidget.cpp \
           gui/RetroGitNotify.cpp \
+          gui/RetroGitLink.cpp \
           gui/GitGroupDialog.cpp \
           gui/GitCommitDialog.cpp \
           gui/GitBranchDialog.cpp \
@@ -92,6 +93,7 @@ HEADERS = RetroGitPlugin.h                 \
           interface/rsGit.h \
           gui/MainWidget.h \
           gui/RetroGitNotify.h \
+          gui/RetroGitLink.h \
           gui/GitGroupDialog.h \
           gui/GitCommitDialog.h \
           gui/GitBranchDialog.h \

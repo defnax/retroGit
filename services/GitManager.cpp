@@ -800,6 +800,53 @@ bool GitManager::getCommitHistory(const std::string& repoPath, std::vector<GitCo
     return true;
 }
 
+bool GitManager::visitCommits(const std::string& repoPath, size_t maxCommits,
+                              const std::function<void(const GitCommitInfo& commit, const std::string& message)>& visit)
+{
+    std::string normPath = normalizePath(repoPath);
+    git_repository *repo = nullptr;
+    if (git_repository_open(&repo, normPath.c_str()) != 0)
+        return false;
+
+    git_revwalk *walker = nullptr;
+    if (git_revwalk_new(&walker, repo) != 0) {
+        git_repository_free(repo);
+        return false;
+    }
+    git_revwalk_sorting(walker, GIT_SORT_TIME);
+    git_revwalk_push_glob(walker, "refs/heads/*");
+    git_revwalk_push_glob(walker, "refs/remotes/*");
+    git_revwalk_push_head(walker); // detached HEAD; fails in an empty repository
+
+    git_oid oid;
+    size_t visited = 0;
+    while (visited < maxCommits && git_revwalk_next(&oid, walker) == 0) {
+        git_commit *commit = nullptr;
+        if (git_commit_lookup(&commit, repo, &oid) != 0) continue;
+        GitCommitInfo info;
+        info.full_hash = oidText(&oid);
+        info.hash = info.full_hash.substr(0, 8);
+        const char *summary = git_commit_summary(commit);
+        info.message = summary ? summary : "";
+        for (unsigned int i = 0; i < git_commit_parentcount(commit); ++i)
+            info.parents.push_back(oidText(git_commit_parent_id(commit, i)));
+        const git_signature *sig = git_commit_author(commit);
+        if (sig) {
+            info.author = sig->name ? sig->name : "";
+            info.email = sig->email ? sig->email : "";
+            info.time = static_cast<int64_t>(sig->when.time);
+            info.date = formatGitTime(sig->when.time);
+        }
+        const char *message = git_commit_message(commit);
+        visit(info, message ? message : "");
+        ++visited;
+        git_commit_free(commit);
+    }
+    git_revwalk_free(walker);
+    git_repository_free(repo);
+    return true;
+}
+
 bool GitManager::getAllCommitShas(const std::string& repoPath, std::set<std::string>& shas)
 {
     std::string normPath = normalizePath(repoPath);

@@ -221,6 +221,22 @@
              </widget>
             </item>
             <item>
+             <widget class="QLabel" name="detailsIssuesLabel">
+              <property name="textFormat">
+               <enum>Qt::RichText</enum>
+              </property>
+              <property name="alignment">
+               <set>Qt::AlignCenter</set>
+              </property>
+              <property name="wordWrap">
+               <bool>true</bool>
+              </property>
+              <property name="textInteractionFlags">
+               <set>Qt::LinksAccessibleByKeyboard|Qt::LinksAccessibleByMouse</set>
+              </property>
+             </widget>
+            </item>
+            <item>
              <widget class="QSplitter" name="detailsSplitter">
               <property name="orientation">
                <enum>Qt::Vertical</enum>
