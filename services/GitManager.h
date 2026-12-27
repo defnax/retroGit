@@ -40,6 +40,31 @@ struct GitCommitInfo {
     std::vector<std::string> parents; // full hashes (filled by getCommitLog)
 };
 
+/** Numbers of one commit for the statistics of a branch. */
+struct GitCommitStat {
+    std::string id; // full hash
+    std::string author;
+    std::string email;
+    int64_t time = 0; // clock of the author (UTC offset added), like GitHub counts the weeks
+    int64_t additions = 0; // filled by countChangedLines
+    int64_t deletions = 0;
+};
+
+/** What happened in a repository since some time, like GitHub's Pulse page. */
+struct GitActivity {
+    struct Author {
+        std::string name;
+        std::string email;
+        size_t commits = 0;
+    };
+    std::vector<Author> authors; // of the branch, most commits first
+    size_t commits = 0;          // of the branch, without merge commits
+    size_t allCommits = 0;       // of all branches, without merge commits
+    size_t files = 0;            // changed between the start of the period and now
+    size_t additions = 0;
+    size_t deletions = 0;
+};
+
 struct GitDiffLine {
     char origin;
     std::string text;
@@ -191,6 +216,20 @@ public:
                                  const std::string& branchOrTag, size_t skip, size_t limit,
                                  const std::string& author = "", size_t* total = nullptr,
                                  std::set<std::string>* authors = nullptr);
+
+    /** All commits of a branch or tag without merge commits, newest first. */
+    static bool getCommitStats(const std::string& repoPath, const std::string& branchOrTag,
+                               std::vector<GitCommitStat>& stats,
+                               const std::function<bool()>& canceled = nullptr);
+    /** Count the added and deleted lines of each commit. Slow for a long history; the
+     *  results are remembered until RetroShare quits. 'progress' returns false to stop. */
+    static bool countChangedLines(const std::string& repoPath, std::vector<GitCommitStat>& stats,
+                                  const std::function<bool(size_t done, size_t total)>& progress = nullptr);
+
+    /** Commits and changes of a branch or tag committed at or after 'since' (seconds
+     *  since epoch). Only reads the recent part of the history. */
+    static bool getActivity(const std::string& repoPath, const std::string& branchOrTag,
+                            int64_t since, GitActivity& activity);
 
     /** Visit the commits of all branches, newest first, with their complete message.
      *  Stops after maxCommits. Returns false if the repository can't be read. */

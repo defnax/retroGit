@@ -68,6 +68,20 @@
       </widget>
      </item>
      <item>
+      <widget class="QPushButton" name="mBtnInsights">
+       <property name="toolTip">
+        <string>Pulse, contributors, commits and code frequency</string>
+       </property>
+       <property name="text">
+        <string>Insights</string>
+       </property>
+       <property name="icon">
+        <iconset resource="RetroGit_images.qrc">
+         <normaloff>:/images/graph.png</normaloff>:/images/graph.png</iconset>
+       </property>
+      </widget>
+     </item>
+     <item>
       <spacer name="horizontalSpacer">
        <property name="orientation">
         <enum>Qt::Horizontal</enum>

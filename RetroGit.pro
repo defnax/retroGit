@@ -84,6 +84,11 @@ SOURCES = RetroGitPlugin.cpp               \
           gui/MilestoneDialog.cpp \
           gui/PullRequestDetailsWidget.cpp \
           gui/CommitGraph.cpp \
+          gui/InsightsChart.cpp \
+          gui/ContributorCard.cpp \
+          gui/PulseCharts.cpp \
+          gui/PulseWidget.cpp \
+          gui/InsightsWidget.cpp \
           gui/PushesWidget.cpp
 
 HEADERS = RetroGitPlugin.h                 \
@@ -108,6 +113,11 @@ HEADERS = RetroGitPlugin.h                 \
           gui/PullRequestNumbers.h \
           gui/PullRequestDetailsWidget.h \
           gui/CommitGraph.h \
+          gui/InsightsChart.h \
+          gui/ContributorCard.h \
+          gui/PulseCharts.h \
+          gui/PulseWidget.h \
+          gui/InsightsWidget.h \
           gui/PushesWidget.h
 
 FORMS += \
@@ -119,6 +129,9 @@ FORMS += \
           gui/MilestonesWidget.ui \
           gui/MilestoneDialog.ui \
           gui/PullRequestDetailsWidget.ui \
+          gui/ContributorCard.ui \
+          gui/PulseWidget.ui \
+          gui/InsightsWidget.ui \
           gui/PushesWidget.ui \
 
 RESOURCES = gui/RetroGit_images.qrc

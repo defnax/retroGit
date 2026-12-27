@@ -14,6 +14,7 @@ RetroGit is a decentralized Git collaboration plugin for RetroShare.
 - Create, review, merge, and close pull requests.
 - Publish [repository milestones](docs/Milestones.md) with pull-request assignments and completion tracking.
 - View commit history, changed files, and diffs.
+- Show repository insights: pulse, contributors, commits per week, and code frequency.
 - Download repository packs and update working folders.
 - Show repository, commit, pull-request, and notification status.
 - Display author identities and avatars from RetroShare.

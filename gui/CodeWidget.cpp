@@ -108,6 +108,7 @@ CodeWidget::CodeWidget(MainWidget *mainWidget, QWidget *parent)
     connect(ui->mBtnOpenFolder, &QPushButton::clicked, this, &CodeWidget::onOpenFolderClicked);
     connect(ui->mBtnCreateBranch, &QPushButton::clicked, this, &CodeWidget::onCreateBranchClicked);
     connect(ui->mBtnPullRequests, &QPushButton::clicked, this, &CodeWidget::onPullRequestsClicked);
+    connect(ui->mBtnInsights, &QPushButton::clicked, this, &CodeWidget::onInsightsClicked);
 
     // Large repositories have dozens of branches and tags: show a limited,
     // scrollable list and let the user type to filter it.
@@ -145,6 +146,7 @@ CodeWidget::CodeWidget(MainWidget *mainWidget, QWidget *parent)
     QIcon prIcon(":/images/git-pull-request.png");
     ui->mBtnPullRequests->setIcon(prIcon);
     ui->mBtnPullRequests->setIconSize(QSize(iconSize, iconSize));
+    ui->mBtnInsights->setIconSize(QSize(iconSize, iconSize));
 
     clear();
 }
@@ -163,6 +165,7 @@ void CodeWidget::clear()
     ui->mBtnCreateBranch->setVisible(false);
     ui->mBtnPullRequests->setText(tr("Pull requests (0)"));
     ui->mBtnPullRequests->setEnabled(false);
+    ui->mBtnInsights->setEnabled(false);
 
     ui->mBranchCombo->blockSignals(true);
     ui->mBranchCombo->clear();
@@ -218,6 +221,7 @@ void CodeWidget::refresh()
     ui->mBtnCreateBranch->setEnabled(isAdmin);
     ui->mBtnCreateBranch->setVisible(isAdmin);
     ui->mBtnPullRequests->setEnabled(true);
+    ui->mBtnInsights->setEnabled(true);
 
     // Fetch count of open pull requests
     int openPRCount = 0;
@@ -419,6 +423,12 @@ void CodeWidget::onCommitHistoryClicked()
 {
     if (mMainWidget && !mGroupId.isEmpty())
         mMainWidget->showCommitHistory(mGroupId, mSelectedBranchOrTag);
+}
+
+void CodeWidget::onInsightsClicked()
+{
+    if (mMainWidget && !mGroupId.isEmpty())
+        mMainWidget->showInsights(mGroupId, mSelectedBranchOrTag);
 }
 
 void CodeWidget::handleGitEvent(const RsGitEvent *e)

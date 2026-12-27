@@ -23,6 +23,7 @@
 #include "PullRequestsWidget.h"
 #include "MilestonesWidget.h"
 #include "CommitHistoryWidget.h"
+#include "InsightsWidget.h"
 #include "PullRequestDetailsWidget.h"
 #include "RetroGitLink.h"
 #include "GitCommitDialog.h"
@@ -2001,6 +2002,28 @@ void MainWidget::showCommitHistory(const QString &groupId, const QString &branch
 
     auto history = new CommitHistoryWidget(this, groupId, branchOrTag, ui->rightPaneTabWidget);
     const int index = ui->rightPaneTabWidget->addTab(history, QIcon(":/images/commit-24_.png"), tr("Commits"));
+    ui->rightPaneTabWidget->setCurrentIndex(index);
+
+    // Keep the three core tabs without close button
+    if (QTabBar *bar = ui->rightPaneTabWidget->findChild<QTabBar*>()) {
+        for (int i = 0; i < 3 && i < bar->count(); ++i)
+            bar->setTabButton(i, QTabBar::RightSide, nullptr);
+    }
+}
+
+void MainWidget::showInsights(const QString &groupId, const QString &branchOrTag)
+{
+    for (int i = 3; i < ui->rightPaneTabWidget->count(); ++i) {
+        auto insights = qobject_cast<InsightsWidget *>(ui->rightPaneTabWidget->widget(i));
+        if (insights && insights->groupId() == groupId) {
+            insights->setBranchOrTag(branchOrTag);
+            ui->rightPaneTabWidget->setCurrentIndex(i);
+            return;
+        }
+    }
+
+    auto insights = new InsightsWidget(this, groupId, branchOrTag, ui->rightPaneTabWidget);
+    const int index = ui->rightPaneTabWidget->addTab(insights, QIcon(":/images/graph.png"), tr("Insights"));
     ui->rightPaneTabWidget->setCurrentIndex(index);
 
     // Keep the three core tabs without close button

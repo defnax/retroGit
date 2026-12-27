@@ -145,6 +145,8 @@ public:
     void showMilestones(const QString &groupId);
     /** GitHub-like commit history of a branch/tag in its own tab. */
     void showCommitHistory(const QString &groupId, const QString &branchOrTag);
+    /** Statistics of a branch/tag (pulse, contributors, commits, code frequency) in their own tab. */
+    void showInsights(const QString &groupId, const QString &branchOrTag);
     void showPullRequestDetails(const QString &groupId, const RsGxsMessageId &msgId);
     /** Select a repository and, if given, show one of its commits. Used by other plugins. */
     void openRepository(const QString &groupId, const QString &commitHash = QString());
