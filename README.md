@@ -33,16 +33,32 @@ RetroGit is a decentralized Git collaboration plugin for RetroShare.
 	pacman -S mingw-w64-x86_64-libgit2
 
 
-# build & install:
+# Build and install
 
-put/clone `RetroGit` to `RetroShare/plugins/` recommend
+Build RetroShare first and install the [dependencies](#dependencies). Then clone RetroGit into `RetroShare/plugins/` and build it:
 
-	cd ${YOUR_DIR}/RetroShare/plugins/RetroGit/
-	qmake 
-	make 
+```bash
+cd ${YOUR_DIR}/RetroShare/plugins/
+git clone https://github.com/defnax/retroGit.git RetroGit
+cd RetroGit
+qmake
+make
+```
 
-Copy your RetroGit.dll to "Data/extensions6" (Windows)
-Then restart your RetroShare. You'll see a git logo in you main tool-bar.
+The plugin is built in the `lib` folder. Copy it to the extensions folder of RetroShare and restart RetroShare:
+
+| System | File | Copy to |
+| --- | --- | --- |
+| Windows | `lib/RetroGit.dll` | `%APPDATA%\RetroShare\extensions6`, or `Data\extensions6` in the portable version |
+| Linux | `lib/libRetroGit.so` | `~/.retroshare/extensions6` |
+
+On Windows, RetroGit also needs `libgit2-1.9.dll` (the number depends on your libgit2 version) and the DLLs that libgit2 uses. If they are missing, RetroShare cannot load the plugin. Copy them from `C:\msys64\mingw64\bin` to the folder of `RetroShare.exe`, not to `extensions6`. This command in the MSYS2 MinGW 64-bit shell lists all DLLs the plugin uses from there; copy the ones that RetroShare does not have yet:
+
+```bash
+ldd lib/RetroGit.dll | grep -i mingw64
+```
+
+Allow the plugin if RetroShare asks for it. You will see the Git logo in the main toolbar.
 
 # Usage:
 
