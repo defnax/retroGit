@@ -51,6 +51,7 @@ The plugin is built in the `lib` folder. Copy it to the extensions folder of Ret
 | --- | --- | --- |
 | Windows | `lib/RetroGit.dll` | `%APPDATA%\RetroShare\extensions6`, or `Data\extensions6` in the portable version |
 | Linux | `lib/libRetroGit.so` | `~/.retroshare/extensions6` |
+| macOS | `lib/libRetroGit.dylib` | `~/.retroshare/extensions6` |
 
 On Windows, RetroGit also needs `libgit2-1.9.dll` (the number depends on your libgit2 version) and the DLLs that libgit2 uses. If they are missing, RetroShare cannot load the plugin. Copy them from `C:\msys64\mingw64\bin` to the folder of `RetroShare.exe`, not to `extensions6`. This command in the MSYS2 MinGW 64-bit shell lists all DLLs the plugin uses from there; copy the ones that RetroShare does not have yet:
 
