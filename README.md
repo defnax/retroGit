@@ -30,8 +30,8 @@ RetroGit is a decentralized Git collaboration plugin for RetroShare.
 	sudo apt install libgit2 libgit2-dev
 
 #### Windows
-	pacman -S mingw-w64-x86_64-libgit2
-
+	pacman -S mingw-w64-x86_64-libgit2        (MINGW64 shell)
+	pacman -S mingw-w64-ucrt-x86_64-libgit2   (UCRT64 shell)
 
 # Build and install
 
@@ -44,6 +44,29 @@ cd RetroGit
 qmake
 make
 ```
+
+### Build with CMake
+
+With CMake, RetroGit is built together with RetroShare. The folder must be named `RetroGit`, and `RetroShare/plugins/CMakeLists.txt` must contain this line inside `if(RS_GUI)`:
+
+```cmake
+add_subdirectory(RetroGit)
+```
+
+Configure RetroShare as described in its `BUILD-cmake.md`, with `-DRS_PLUGINS=ON`, then build:
+
+```bash
+cd ${YOUR_DIR}/RetroShare/
+cmake -G Ninja -B Build-cmake -S . -DRS_GUI=ON -DRS_PLUGINS=ON [other options from BUILD-cmake.md]
+cmake --build Build-cmake --target RetroGit
+```
+
+The plugin is built in `Build-cmake/plugins/` instead of `lib/`.
+
+- On Windows, `-DRS_LIBRETROSHARE_STATIC=OFF -DRS_LIBRETROSHARE_SHARED=ON` is required. In the UCRT64 shell, install `mingw-w64-ucrt-x86_64-libgit2`.
+- RetroGit supports Qt6, but VOIP and FeedReader do not yet. For a Qt6 build, comment out their `add_subdirectory()` lines.
+
+### Install
 
 The plugin is built in the `lib` folder. Copy it to the extensions folder of RetroShare and restart RetroShare:
 

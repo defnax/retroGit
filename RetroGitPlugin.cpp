@@ -44,7 +44,7 @@
 #include <retroshare/rsplugin.h>
 #include <retroshare/rsversion.h>
 
-#include "retrogit_version.h"   // generated from retrogit_version.h.in
+#include <retrogit_version.h>   // generated from retrogit_version.h.in
 #include <retroshare/rsreputations.h>
 #include <gxs/rsgixs.h>
 
