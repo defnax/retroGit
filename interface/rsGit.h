@@ -87,6 +87,7 @@ struct RsGitPullRequest
     std::string mSourceBranch;
     std::string mPackfileData;
     uint32_t mStatus = 0;
+    rstime_t mStatusTs = 0; // when it was closed or merged (0: open or unknown), not published
     RsGxsGroupId mSourceGroupId;
     std::string mSourceCommit;
 

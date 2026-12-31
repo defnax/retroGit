@@ -70,6 +70,7 @@ SOURCES = RetroGitPlugin.cpp               \
           services/GitManager.cpp \
           gui/MainWidget.cpp \
           gui/RetroGitNotify.cpp \
+          gui/RetroGitLink.cpp \
           gui/GitGroupDialog.cpp \
           gui/GitCommitDialog.cpp \
           gui/GitBranchDialog.cpp \
@@ -83,6 +84,11 @@ SOURCES = RetroGitPlugin.cpp               \
           gui/MilestoneDialog.cpp \
           gui/PullRequestDetailsWidget.cpp \
           gui/CommitGraph.cpp \
+          gui/InsightsChart.cpp \
+          gui/ContributorCard.cpp \
+          gui/PulseCharts.cpp \
+          gui/PulseWidget.cpp \
+          gui/InsightsWidget.cpp \
           gui/PushesWidget.cpp
 
 HEADERS = RetroGitPlugin.h                 \
@@ -92,6 +98,7 @@ HEADERS = RetroGitPlugin.h                 \
           interface/rsGit.h \
           gui/MainWidget.h \
           gui/RetroGitNotify.h \
+          gui/RetroGitLink.h \
           gui/GitGroupDialog.h \
           gui/GitCommitDialog.h \
           gui/GitBranchDialog.h \
@@ -106,6 +113,11 @@ HEADERS = RetroGitPlugin.h                 \
           gui/PullRequestNumbers.h \
           gui/PullRequestDetailsWidget.h \
           gui/CommitGraph.h \
+          gui/InsightsChart.h \
+          gui/ContributorCard.h \
+          gui/PulseCharts.h \
+          gui/PulseWidget.h \
+          gui/InsightsWidget.h \
           gui/PushesWidget.h
 
 FORMS += \
@@ -117,6 +129,47 @@ FORMS += \
           gui/MilestonesWidget.ui \
           gui/MilestoneDialog.ui \
           gui/PullRequestDetailsWidget.ui \
+          gui/ContributorCard.ui \
+          gui/PulseWidget.ui \
+          gui/InsightsWidget.ui \
           gui/PushesWidget.ui \
 
 RESOURCES = gui/RetroGit_images.qrc
+RESOURCES += lang/RetroGit_lang.qrc
+
+TRANSLATIONS += \
+    lang/RetroGit_af.ts \
+    lang/RetroGit_ar.ts \
+    lang/RetroGit_bg.ts \
+    lang/RetroGit_ca_ES.ts \
+    lang/RetroGit_cs.ts \
+    lang/RetroGit_cy.ts \
+    lang/RetroGit_da.ts \
+    lang/RetroGit_de.ts \
+    lang/RetroGit_el.ts \
+    lang/RetroGit_es.ts \
+    lang/RetroGit_et.ts \
+    lang/RetroGit_fi.ts \
+    lang/RetroGit_fr.ts \
+    lang/RetroGit_ga.ts \
+    lang/RetroGit_hr.ts \
+    lang/RetroGit_hu.ts \
+    lang/RetroGit_it.ts \
+    lang/RetroGit_ja_JP.ts \
+    lang/RetroGit_ko.ts \
+    lang/RetroGit_lt.ts \
+    lang/RetroGit_lv.ts \
+    lang/RetroGit_mt.ts \
+    lang/RetroGit_nb.ts \
+    lang/RetroGit_nl.ts \
+    lang/RetroGit_pl.ts \
+    lang/RetroGit_pt.ts \
+    lang/RetroGit_ru.ts \
+    lang/RetroGit_sk.ts \
+    lang/RetroGit_sl.ts \
+    lang/RetroGit_sr.ts \
+    lang/RetroGit_sv.ts \
+    lang/RetroGit_tr.ts \
+    lang/RetroGit_zh_CN.ts \
+    lang/RetroGit_zh_TW.ts
+

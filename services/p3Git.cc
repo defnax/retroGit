@@ -501,7 +501,10 @@ bool p3Git::loadMessages(const RsGxsGroupId &groupId, MsgCache &out, bool withPa
             pr.mStatus = 0; // Only authenticated status replies can close or merge a proposal.
             pr.mFiles = gitMsg->mFiles;
             auto status = statusUpdates.find(pr.mMeta.mMsgId);
-            if (status != statusUpdates.end()) pr.mStatus = status->second;
+            if (status != statusUpdates.end()) {
+                pr.mStatus = status->second;
+                pr.mStatusTs = statusTimes[pr.mMeta.mMsgId];
+            }
             out.pullRequests.push_back(pr);
         }
     }

@@ -146,11 +146,17 @@ public:
     void showMilestones(const QString &groupId);
     /** GitHub-like commit history of a branch/tag in its own tab. */
     void showCommitHistory(const QString &groupId, const QString &branchOrTag);
+    /** Statistics of a branch/tag (pulse, contributors, commits, code frequency) in their own tab. */
+    void showInsights(const QString &groupId, const QString &branchOrTag);
     void showPullRequestDetails(const QString &groupId, const RsGxsMessageId &msgId);
+    /** Select a repository and, if given, show one of its commits. Used by other plugins. */
+    void openRepository(const QString &groupId, const QString &commitHash = QString());
     void markRepositoryAsRead();
     void triggerTreeSelectionChanged();
     QString getLocalPath() const;
     QString getSelectedGroupId() const;
+    /** Working folder chosen for a repository, or an empty string. */
+    QString loadRepoLocalPath(const QString &groupId);
     /** Show a single non-modal notice (safe to call from event handlers). */
     void showNotice(const QString &title, const QString &text);
     /** Open a retroshare://git link (repository, commit or pull request). */
@@ -196,9 +202,11 @@ private:
     void fillChangedFilesTree(const std::vector<ChangedFileEntry> &entries, bool prefixStatus);
     quint64 mDetailsRequestId = 0;
     void refreshCurrentRepo();
+    bool selectRepository(const QString &groupId);
+    bool openPendingRepository();
+    void showIssuesOfCommit(const QString &message);
     void loadGroupMeta();
     void saveRepoLocalPath(const QString &groupId, const QString &path);
-    QString loadRepoLocalPath(const QString &groupId);
     void insertGroupsData(const std::list<RsGroupMetaData> &gitList);
     void GroupMetaDataToGroupItemInfo(const RsGroupMetaData &groupInfo,
                                     GroupItemInfo &groupItemInfo);
@@ -231,11 +239,17 @@ private:
     bool mPendingRepoRefresh = false;
     bool mPendingSelectionRefresh = false;
     bool mPendingPullRequestRefresh = false;
+    bool mPendingLinkChange = false;
     std::set<RsGxsGroupId> mPendingNewPostGroups;
     int mModalDepth = 0;
     QTimer *mNoticeTimer = nullptr;
     NoticeKind mNoticeKind = NoticeInfo;
     QString mNoticePullGroupId;
+
+    // Repository and commit that another plugin wants to show
+    QString mPendingOpenGroup;
+    QString mPendingOpenCommit;
+    QPointer<class RetroGitLink> mLink; // belongs to the application
 
     Ui::MainWidget *ui;
     

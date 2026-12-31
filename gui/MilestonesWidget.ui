@@ -56,7 +56,7 @@
         <string>New milestone</string>
        </property>
        <property name="buttonRole" stdset="0">
-        <string>primary</string>
+        <string notr="true">primary</string>
        </property>
       </widget>
      </item>
@@ -158,7 +158,7 @@
           <set>Qt::AlignCenter</set>
          </property>
          <property name="emptyRole" stdset="0">
-          <string>title</string>
+          <string notr="true">title</string>
          </property>
         </widget>
        </item>
@@ -174,7 +174,7 @@
           <bool>true</bool>
          </property>
          <property name="emptyRole" stdset="0">
-          <string>description</string>
+          <string notr="true">description</string>
          </property>
         </widget>
        </item>
@@ -184,7 +184,7 @@
           <string>Create a milestone</string>
          </property>
          <property name="buttonRole" stdset="0">
-          <string>primary</string>
+          <string notr="true">primary</string>
          </property>
         </widget>
        </item>

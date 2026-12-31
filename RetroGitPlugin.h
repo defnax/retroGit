@@ -28,6 +28,7 @@ class RetroGitNotify ;
 class RetroGitGUIHandler ;
 class MainWidget ;
 class RsGxsNetService;
+struct RsGixsReputation;
 
 class RetroGitPlugin: public RsPlugin
 {
@@ -72,6 +73,7 @@ private:
     RsNxsNetMgr* mNxsMgr;
     RsGixs* mGixs;
     RsReputations* mReputations;
+    mutable RsGixsReputation* mSyncReputation = nullptr; // what the sync service uses (never null)
     RsGcxs* mGxsCircles;
     RsGxsIdExchange* mGxsIdService;
     PgpAuxUtils* mPgpAuxUtils;

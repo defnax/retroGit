@@ -162,7 +162,7 @@
               <item>
                <widget class="QLabel" name="mLblCommentHeader">
                 <property name="text">
-                 <string>comment header</string>
+                 <string notr="true">comment header</string>
                 </property>
                 <property name="indent">
                  <number>10</number>
