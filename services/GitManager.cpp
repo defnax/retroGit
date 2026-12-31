@@ -800,6 +800,53 @@ bool GitManager::getCommitHistory(const std::string& repoPath, std::vector<GitCo
     return true;
 }
 
+bool GitManager::visitCommits(const std::string& repoPath, size_t maxCommits,
+                              const std::function<void(const GitCommitInfo& commit, const std::string& message)>& visit)
+{
+    std::string normPath = normalizePath(repoPath);
+    git_repository *repo = nullptr;
+    if (git_repository_open(&repo, normPath.c_str()) != 0)
+        return false;
+
+    git_revwalk *walker = nullptr;
+    if (git_revwalk_new(&walker, repo) != 0) {
+        git_repository_free(repo);
+        return false;
+    }
+    git_revwalk_sorting(walker, GIT_SORT_TIME);
+    git_revwalk_push_glob(walker, "refs/heads/*");
+    git_revwalk_push_glob(walker, "refs/remotes/*");
+    git_revwalk_push_head(walker); // detached HEAD; fails in an empty repository
+
+    git_oid oid;
+    size_t visited = 0;
+    while (visited < maxCommits && git_revwalk_next(&oid, walker) == 0) {
+        git_commit *commit = nullptr;
+        if (git_commit_lookup(&commit, repo, &oid) != 0) continue;
+        GitCommitInfo info;
+        info.full_hash = oidText(&oid);
+        info.hash = info.full_hash.substr(0, 8);
+        const char *summary = git_commit_summary(commit);
+        info.message = summary ? summary : "";
+        for (unsigned int i = 0; i < git_commit_parentcount(commit); ++i)
+            info.parents.push_back(oidText(git_commit_parent_id(commit, i)));
+        const git_signature *sig = git_commit_author(commit);
+        if (sig) {
+            info.author = sig->name ? sig->name : "";
+            info.email = sig->email ? sig->email : "";
+            info.time = static_cast<int64_t>(sig->when.time);
+            info.date = formatGitTime(sig->when.time);
+        }
+        const char *message = git_commit_message(commit);
+        visit(info, message ? message : "");
+        ++visited;
+        git_commit_free(commit);
+    }
+    git_revwalk_free(walker);
+    git_repository_free(repo);
+    return true;
+}
+
 bool GitManager::getAllCommitShas(const std::string& repoPath, std::set<std::string>& shas)
 {
     std::string normPath = normalizePath(repoPath);
@@ -1538,12 +1585,14 @@ bool GitManager::pullRepository(const std::string& localPath, const std::string&
     int err = localSource ? git_remote_create_anonymous(&remote, repo, normalizePath(sourcePath).c_str())
                           : git_remote_lookup(&remote, repo, "origin");
     if (err != 0) return fail("No repository source is available for pulling.");
-    std::string spec = "+refs/heads/" + branch + ":refs/remotes/retrogit/" + branch;
+    // Every published branch, so new ones reach the working folder too (as
+    // retrogit/<branch>); only the current branch is updated below.
+    std::string spec = "+refs/heads/*:refs/remotes/retrogit/*";
     char *specPtr = &spec[0]; git_strarray specs{&specPtr, 1};
     git_fetch_options options = GIT_FETCH_OPTIONS_INIT;
     err = git_remote_fetch(remote, &specs, &options, "RetroGit pull");
     git_remote_free(remote);
-    if (err != 0) return fail("Could not fetch the current branch from the repository source.");
+    if (err != 0) return fail("Could not fetch the published branches from the repository source.");
     git_oid target;
     if (git_reference_name_to_id(&target, repo, ("refs/remotes/retrogit/" + branch).c_str()) != 0)
         return fail("The current branch has not been published. No other branch was substituted.");
@@ -2365,4 +2414,237 @@ bool GitManager::getLastCommits(const std::string& repoPath, const std::string& 
     git_revwalk_free(walker);
     git_repository_free(repo);
     return true;
+}
+
+bool GitManager::hasBranchOrTag(const std::string& repoPath, const std::string& branchOrTag)
+{
+    if (branchOrTag.empty()) return false;
+    git_repository *repo = nullptr;
+    if (git_repository_open(&repo, normalizePath(repoPath).c_str()) != 0) return false;
+    const std::vector<std::string> candidates = branchOrTag.rfind("refs/", 0) == 0
+        ? std::vector<std::string>{branchOrTag}
+        : std::vector<std::string>{"refs/heads/" + branchOrTag, "refs/tags/" + branchOrTag};
+    bool found = false;
+    for (const auto& candidate : candidates) {
+        git_reference *ref = nullptr;
+        if (git_reference_lookup(&ref, repo, candidate.c_str()) == 0) found = true;
+        git_reference_free(ref);
+        if (found) break;
+    }
+    git_repository_free(repo);
+    return found;
+}
+
+std::string GitManager::repoForBranch(const std::string& workingPath, const std::string& barePath,
+                                      const std::string& branchOrTag)
+{
+    if (workingPath.empty() || !isValidRepository(workingPath)) return barePath;
+    if (branchOrTag.empty() || workingPath == barePath || hasBranchOrTag(workingPath, branchOrTag))
+        return workingPath;
+    return hasBranchOrTag(barePath, branchOrTag) ? barePath : workingPath;
+}
+
+bool GitManager::getCommitStats(const std::string& repoPath, const std::string& branchOrTag,
+                                std::vector<GitCommitStat>& stats, const std::function<bool()>& canceled)
+{
+    stats.clear();
+    git_repository *repo = nullptr;
+    if (git_repository_open(&repo, normalizePath(repoPath).c_str()) != 0) return false;
+    git_oid tip;
+    if (!resolveCommitRef(repo, branchOrTag, tip)) {
+        git_repository_free(repo);
+        return true; // no commits yet
+    }
+    git_revwalk *walker = nullptr;
+    if (git_revwalk_new(&walker, repo) != 0 || git_revwalk_push(walker, &tip) != 0) {
+        git_revwalk_free(walker);
+        git_repository_free(repo);
+        return false;
+    }
+    git_revwalk_sorting(walker, GIT_SORT_TIME);
+
+    git_oid oid;
+    while (git_revwalk_next(&oid, walker) == 0) {
+        if (canceled && canceled()) break;
+        git_commit *commit = nullptr;
+        if (git_commit_lookup(&commit, repo, &oid) != 0) continue;
+        // The work of a merge is already counted in the merged commits.
+        if (git_commit_parentcount(commit) <= 1) {
+            GitCommitStat stat;
+            char oidStr[GIT_OID_HEXSZ + 1];
+            git_oid_tostr(oidStr, sizeof(oidStr), &oid);
+            stat.id = oidStr;
+            if (const git_signature *sig = git_commit_author(commit)) {
+                stat.author = sig->name ? sig->name : "";
+                stat.email = sig->email ? sig->email : "";
+                stat.time = static_cast<int64_t>(sig->when.time) + sig->when.offset * 60;
+            }
+            stats.push_back(stat);
+        }
+        git_commit_free(commit);
+    }
+    git_revwalk_free(walker);
+    git_repository_free(repo);
+    return true;
+}
+
+bool GitManager::countChangedLines(const std::string& repoPath, std::vector<GitCommitStat>& stats,
+                                   const std::function<bool(size_t done, size_t total)>& progress)
+{
+    // A commit never changes, so its numbers are valid for every repository and branch.
+    static std::mutex cacheMutex;
+    static std::map<std::string, std::pair<int64_t, int64_t>> cache;
+
+    git_repository *repo = nullptr;
+    if (git_repository_open(&repo, normalizePath(repoPath).c_str()) != 0) return false;
+
+    git_diff_options options = GIT_DIFF_OPTIONS_INIT;
+    options.context_lines = 0; // only the changed lines are counted
+    bool complete = true;
+    size_t done = 0;
+    for (GitCommitStat& stat : stats) {
+        if (progress && !progress(done, stats.size())) {
+            complete = false;
+            break;
+        }
+        ++done;
+        {
+            std::lock_guard<std::mutex> lock(cacheMutex);
+            const auto found = cache.find(stat.id);
+            if (found != cache.end()) {
+                stat.additions = found->second.first;
+                stat.deletions = found->second.second;
+                continue;
+            }
+        }
+        git_oid oid;
+        git_commit *commit = nullptr, *parent = nullptr;
+        git_tree *tree = nullptr, *parentTree = nullptr;
+        git_diff *diff = nullptr;
+        git_diff_stats *lines = nullptr;
+        // The first commit is compared with an empty tree.
+        if (git_oid_fromstr(&oid, stat.id.c_str()) == 0 &&
+            git_commit_lookup(&commit, repo, &oid) == 0 &&
+            git_commit_tree(&tree, commit) == 0 &&
+            (git_commit_parentcount(commit) == 0 ||
+             (git_commit_parent(&parent, commit, 0) == 0 && git_commit_tree(&parentTree, parent) == 0)) &&
+            git_diff_tree_to_tree(&diff, repo, parentTree, tree, &options) == 0 &&
+            git_diff_get_stats(&lines, diff) == 0) {
+            stat.additions = static_cast<int64_t>(git_diff_stats_insertions(lines));
+            stat.deletions = static_cast<int64_t>(git_diff_stats_deletions(lines));
+            std::lock_guard<std::mutex> lock(cacheMutex);
+            cache[stat.id] = std::make_pair(stat.additions, stat.deletions);
+        }
+        git_diff_stats_free(lines);
+        git_diff_free(diff);
+        git_tree_free(parentTree);
+        git_commit_free(parent);
+        git_tree_free(tree);
+        git_commit_free(commit);
+    }
+    git_repository_free(repo);
+    return complete;
+}
+
+bool GitManager::getActivity(const std::string& repoPath, const std::string& branchOrTag,
+                             int64_t since, GitActivity& activity)
+{
+    activity = GitActivity();
+    git_repository *repo = nullptr;
+    if (git_repository_open(&repo, normalizePath(repoPath).c_str()) != 0) return false;
+    git_oid tip;
+    if (!resolveCommitRef(repo, branchOrTag, tip)) {
+        git_repository_free(repo);
+        return true; // no commits yet
+    }
+    git_revwalk *walker = nullptr;
+    if (git_revwalk_new(&walker, repo) != 0) {
+        git_repository_free(repo);
+        return false;
+    }
+
+    // Newest first by commit time: stop at the first commit before the period. That
+    // commit is also the state the changed files are compared with, like on GitHub.
+    git_oid base;
+    bool hasBase = false;
+    const auto walk = [&](const std::function<void(const git_commit *)>& visit) {
+        git_oid oid;
+        while (git_revwalk_next(&oid, walker) == 0) {
+            git_commit *commit = nullptr;
+            if (git_commit_lookup(&commit, repo, &oid) != 0) continue;
+            const bool before = static_cast<int64_t>(git_commit_time(commit)) < since;
+            if (!before && git_commit_parentcount(commit) <= 1) visit(commit);
+            git_commit_free(commit);
+            if (before) {
+                git_oid_cpy(&base, &oid);
+                hasBase = true;
+                return;
+            }
+        }
+    };
+
+    git_revwalk_sorting(walker, GIT_SORT_TIME);
+    bool ok = git_revwalk_push(walker, &tip) == 0;
+    std::map<std::string, size_t> known; // the same email address or the same name
+    walk([&](const git_commit *commit) {
+        ++activity.commits;
+        const git_signature *sig = git_commit_author(commit);
+        const std::string name = sig && sig->name ? sig->name : "";
+        const std::string email = sig && sig->email ? sig->email : "";
+        auto found = known.find("e" + email);
+        if (found == known.end() || email.empty()) found = known.find("n" + name);
+        size_t index = activity.authors.size();
+        if (found != known.end()) {
+            index = found->second;
+        } else {
+            activity.authors.emplace_back();
+            activity.authors.back().name = name;
+            activity.authors.back().email = email;
+        }
+        known.emplace("e" + email, index);
+        known.emplace("n" + name, index);
+        ++activity.authors[index].commits;
+    });
+    std::stable_sort(activity.authors.begin(), activity.authors.end(),
+                     [](const GitActivity::Author& a, const GitActivity::Author& b) { return a.commits > b.commits; });
+    const git_oid branchBase = base;
+    const bool hasBranchBase = hasBase;
+
+    git_revwalk_reset(walker);
+    git_revwalk_sorting(walker, GIT_SORT_TIME);
+    git_revwalk_push(walker, &tip);
+    git_revwalk_push_glob(walker, "refs/heads/*");
+    git_revwalk_push_glob(walker, "refs/remotes/*");
+    walk([&](const git_commit *) { ++activity.allCommits; });
+    git_revwalk_free(walker);
+
+    if (activity.commits > 0 || !hasBranchBase || !git_oid_equal(&branchBase, &tip)) {
+        git_commit *commit = nullptr, *baseCommit = nullptr;
+        git_tree *tree = nullptr, *baseTree = nullptr;
+        git_diff *diff = nullptr;
+        git_diff_stats *lines = nullptr;
+        git_diff_options options = GIT_DIFF_OPTIONS_INIT;
+        options.context_lines = 0;
+        // A repository younger than the period is compared with an empty tree.
+        if (git_commit_lookup(&commit, repo, &tip) == 0 && git_commit_tree(&tree, commit) == 0 &&
+            (!hasBranchBase || (git_commit_lookup(&baseCommit, repo, &branchBase) == 0 &&
+                                git_commit_tree(&baseTree, baseCommit) == 0)) &&
+            git_diff_tree_to_tree(&diff, repo, baseTree, tree, &options) == 0 &&
+            git_diff_find_similar(diff, nullptr) == 0 && // a renamed file is one changed file
+            git_diff_get_stats(&lines, diff) == 0) {
+            activity.files = git_diff_stats_files_changed(lines);
+            activity.additions = git_diff_stats_insertions(lines);
+            activity.deletions = git_diff_stats_deletions(lines);
+        } else {
+            ok = false;
+        }
+        git_diff_stats_free(lines);
+        git_diff_free(diff);
+        git_tree_free(baseTree);
+        git_tree_free(tree);
+        git_commit_free(baseCommit);
+        git_commit_free(commit);
+    }
+    git_repository_free(repo);
+    return ok;
 }

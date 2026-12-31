@@ -1,0 +1,38 @@
+<!DOCTYPE RCC><RCC version="1.0">
+<qresource prefix="/lang">
+    <file>RetroGit_af.qm</file>
+    <file>RetroGit_ar.qm</file>
+    <file>RetroGit_bg.qm</file>
+    <file>RetroGit_ca_ES.qm</file>
+    <file>RetroGit_cs.qm</file>
+    <file>RetroGit_cy.qm</file>
+    <file>RetroGit_da.qm</file>
+    <file>RetroGit_de.qm</file>
+    <file>RetroGit_el.qm</file>
+    <file>RetroGit_es.qm</file>
+    <file>RetroGit_et.qm</file>
+    <file>RetroGit_fi.qm</file>
+    <file>RetroGit_fr.qm</file>
+    <file>RetroGit_ga.qm</file>
+    <file>RetroGit_hr.qm</file>
+    <file>RetroGit_hu.qm</file>
+    <file>RetroGit_it.qm</file>
+    <file>RetroGit_ja_JP.qm</file>
+    <file>RetroGit_ko.qm</file>
+    <file>RetroGit_lt.qm</file>
+    <file>RetroGit_lv.qm</file>
+    <file>RetroGit_mt.qm</file>
+    <file>RetroGit_nb.qm</file>
+    <file>RetroGit_nl.qm</file>
+    <file>RetroGit_pl.qm</file>
+    <file>RetroGit_pt.qm</file>
+    <file>RetroGit_ru.qm</file>
+    <file>RetroGit_sk.qm</file>
+    <file>RetroGit_sl.qm</file>
+    <file>RetroGit_sr.qm</file>
+    <file>RetroGit_sv.qm</file>
+    <file>RetroGit_tr.qm</file>
+    <file>RetroGit_zh_CN.qm</file>
+    <file>RetroGit_zh_TW.qm</file>
+</qresource>
+</RCC>

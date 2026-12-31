@@ -11,7 +11,7 @@
    </rect>
   </property>
   <property name="windowTitle">
-   <string>CodeWidget</string>
+   <string notr="true">CodeWidget</string>
   </property>
   <layout class="QGridLayout" name="gridLayout">
    <item row="0" column="0">
@@ -64,6 +64,20 @@
       <widget class="QPushButton" name="mBtnPullRequests">
        <property name="text">
         <string>Pull requests (0)</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="mBtnInsights">
+       <property name="toolTip">
+        <string>Pulse, contributors, commits and code frequency</string>
+       </property>
+       <property name="text">
+        <string>Insights</string>
+       </property>
+       <property name="icon">
+        <iconset resource="RetroGit_images.qrc">
+         <normaloff>:/images/graph.png</normaloff>:/images/graph.png</iconset>
        </property>
       </widget>
      </item>

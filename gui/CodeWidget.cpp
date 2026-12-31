@@ -42,6 +42,8 @@
 #include <QPointer>
 #include <QLocale>
 #include <QToolButton>
+#include <algorithm>
+#include <set>
 #include <QDateTime>
 #include <QHeaderView>
 #include <QTreeWidgetItemIterator>
@@ -106,6 +108,7 @@ CodeWidget::CodeWidget(MainWidget *mainWidget, QWidget *parent)
     connect(ui->mBtnOpenFolder, &QPushButton::clicked, this, &CodeWidget::onOpenFolderClicked);
     connect(ui->mBtnCreateBranch, &QPushButton::clicked, this, &CodeWidget::onCreateBranchClicked);
     connect(ui->mBtnPullRequests, &QPushButton::clicked, this, &CodeWidget::onPullRequestsClicked);
+    connect(ui->mBtnInsights, &QPushButton::clicked, this, &CodeWidget::onInsightsClicked);
 
     // Large repositories have dozens of branches and tags: show a limited,
     // scrollable list and let the user type to filter it.
@@ -143,6 +146,7 @@ CodeWidget::CodeWidget(MainWidget *mainWidget, QWidget *parent)
     QIcon prIcon(":/images/git-pull-request.png");
     ui->mBtnPullRequests->setIcon(prIcon);
     ui->mBtnPullRequests->setIconSize(QSize(iconSize, iconSize));
+    ui->mBtnInsights->setIconSize(QSize(iconSize, iconSize));
 
     clear();
 }
@@ -161,6 +165,7 @@ void CodeWidget::clear()
     ui->mBtnCreateBranch->setVisible(false);
     ui->mBtnPullRequests->setText(tr("Pull requests (0)"));
     ui->mBtnPullRequests->setEnabled(false);
+    ui->mBtnInsights->setEnabled(false);
 
     ui->mBranchCombo->blockSignals(true);
     ui->mBranchCombo->clear();
@@ -216,6 +221,7 @@ void CodeWidget::refresh()
     ui->mBtnCreateBranch->setEnabled(isAdmin);
     ui->mBtnCreateBranch->setVisible(isAdmin);
     ui->mBtnPullRequests->setEnabled(true);
+    ui->mBtnInsights->setEnabled(true);
 
     // Fetch count of open pull requests
     int openPRCount = 0;
@@ -249,14 +255,17 @@ void CodeWidget::refresh()
 
 
 
-    // 1. Fetch branches and tags from bare repository
-    std::string bareRepoPath = GitManager::getBareRepoPath(mGroupId.toStdString());
+    // 1. Branches and tags of the working folder, plus those published in RetroGit's
+    //    copy: a branch published after the clone is not in the working folder.
+    const std::string publishedPath = GitManager::getBareRepoPath(mGroupId.toStdString());
     const QString workingPath = mMainWidget->getLocalPath();
-    if (!workingPath.isEmpty() && GitManager::isValidRepository(workingPath.toStdString()))
-        bareRepoPath = workingPath.toStdString();
+    const std::string localPath = workingPath.toStdString();
+    const bool hasWorkingFolder = !localPath.empty() && GitManager::isValidRepository(localPath);
+    std::string bareRepoPath = hasWorkingFolder ? localPath : publishedPath;
     std::vector<std::string> branches;
     std::string currentBranch;
     std::vector<std::string> tags;
+    std::set<std::string> publishedOnly; // branches only in RetroGit's copy
 
     // Load icons
     int iconSize = qMax(fontMetrics().height(), 24);
@@ -271,18 +280,39 @@ void CodeWidget::refresh()
     QString previousSelected = mSelectedBranchOrTag;
     ui->mBranchCombo->clear();
 
-    if (GitManager::getBranches(bareRepoPath, branches, currentBranch)) {
+    const bool branchesOk = GitManager::getBranches(bareRepoPath, branches, currentBranch);
+    if (hasWorkingFolder) {
+        std::vector<std::string> published;
+        std::string publishedCurrent;
+        if (GitManager::getBranches(publishedPath, published, publishedCurrent))
+            for (const std::string& branch : published)
+                if (std::find(branches.begin(), branches.end(), branch) == branches.end()) {
+                    branches.push_back(branch);
+                    publishedOnly.insert(branch);
+                }
+    }
+    if (branchesOk || !branches.empty()) {
         ui->mBranchCountLabel->setText(tr("%1 Branches").arg(branches.size()));
 
         // Add branches to combo
         for (const std::string& branch : branches) {
             ui->mBranchCombo->addItem(QIcon(":/images/git-branch-2.png"), QString::fromStdString(branch));
+            if (publishedOnly.count(branch))
+                ui->mBranchCombo->setItemData(ui->mBranchCombo->count() - 1,
+                    tr("Published branch, not in your working folder yet. Shown from RetroGit's copy."), Qt::ToolTipRole);
         }
     } else {
         ui->mBranchCountLabel->setText(tr("0 Branches"));
     }
 
-    if (GitManager::getTags(bareRepoPath, tags)) {
+    const bool tagsOk = GitManager::getTags(bareRepoPath, tags);
+    if (hasWorkingFolder) {
+        std::vector<std::string> publishedTags;
+        if (GitManager::getTags(publishedPath, publishedTags))
+            for (const std::string& tag : publishedTags)
+                if (std::find(tags.begin(), tags.end(), tag) == tags.end()) tags.push_back(tag);
+    }
+    if (tagsOk || !tags.empty()) {
         ui->mTagCountLabel->setText(tr("%1 Tags").arg(tags.size()));
 
         // Add tags to combo
@@ -313,6 +343,9 @@ void CodeWidget::refresh()
         mSelectedBranchOrTag.clear();
     }
     ui->mBranchCombo->blockSignals(false);
+
+    // A branch or tag only published so far is read from RetroGit's copy.
+    bareRepoPath = GitManager::repoForBranch(localPath, publishedPath, mSelectedBranchOrTag.toStdString());
 
     // 2. Populate file list for selected branch/tag
     std::vector<GitCommitInfo> summaryCommits;
@@ -390,6 +423,12 @@ void CodeWidget::onCommitHistoryClicked()
 {
     if (mMainWidget && !mGroupId.isEmpty())
         mMainWidget->showCommitHistory(mGroupId, mSelectedBranchOrTag);
+}
+
+void CodeWidget::onInsightsClicked()
+{
+    if (mMainWidget && !mGroupId.isEmpty())
+        mMainWidget->showInsights(mGroupId, mSelectedBranchOrTag);
 }
 
 void CodeWidget::handleGitEvent(const RsGitEvent *e)
@@ -500,10 +539,9 @@ void CodeWidget::populateRepoBrowser(const QString &branchOrTag)
     ui->mRepoBrowserList->clear();
     if (mGroupId.isEmpty()) return;
 
-    std::string bareRepoPath = GitManager::getBareRepoPath(mGroupId.toStdString());
-    const QString workingPath = mMainWidget->getLocalPath();
-    if (!workingPath.isEmpty() && GitManager::isValidRepository(workingPath.toStdString()))
-        bareRepoPath = workingPath.toStdString();
+    // The working folder, or RetroGit's copy for a branch only published so far.
+    const std::string bareRepoPath = GitManager::repoForBranch(mMainWidget->getLocalPath().toStdString(),
+        GitManager::getBareRepoPath(mGroupId.toStdString()), branchOrTag.toStdString());
     std::vector<std::string> files;
 
     if (GitManager::getRepoFiles(bareRepoPath, files, branchOrTag.toStdString())) {

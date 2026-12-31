@@ -23,7 +23,9 @@
 #include "PullRequestsWidget.h"
 #include "MilestonesWidget.h"
 #include "CommitHistoryWidget.h"
+#include "InsightsWidget.h"
 #include "PullRequestDetailsWidget.h"
+#include "RetroGitLink.h"
 #include "GitCommitDialog.h"
 #include "GitGroupDialog.h"
 #include "ui_MainWidget.h"
@@ -284,6 +286,13 @@ MainWidget::MainWidget(QWidget *parent, RetroGitNotify *notify):
                           mDetailsAuthorNameLabel, mDetailsAuthorEmailLabel, mDetailsDateLabel})
         label->setTextFormat(Qt::PlainText);
 
+    // Issues of BugShare that the commit mentions (only with the BugShare plugin)
+    ui->detailsIssuesLabel->hide();
+    connect(ui->detailsIssuesLabel, &QLabel::linkActivated, this, [this](const QString &key) {
+        RetroGitLink::openIssue(getSelectedGroupId(), key);
+    });
+    mLink = new RetroGitLink(this);
+
     mCommitDetailsWidget->hide(); // Hide initially until a commit is selected!
 
     loadGroupMeta();
@@ -336,6 +345,8 @@ void MainWidget::applyRetroGitLightStyles()
 
 MainWidget::~MainWidget()
 {
+    delete mLink.data();
+
     if (rsEvents)
         rsEvents->unregisterEventsHandler(mEventHandlerId);
 
@@ -418,7 +429,11 @@ void MainWidget::loadGroupMeta()
     if (!rsGit || !rsGit->getGroups(groupIds, groups)) {
       std::cerr << "MainWidget::loadGroupMeta() Error getting groups from GXS"
                 << std::endl;
-      RsQThreadUtils::postToObject([self]() { if (self) self->mGroupMetaLoadPending = false; }, qApp);
+      RsQThreadUtils::postToObject([self]() {
+          if (!self) return;
+          self->mGroupMetaLoadPending = false;
+          self->mPendingOpenGroup.clear();
+      }, qApp);
       // (no automatic retry on failure: the next backend event reloads)
       return;
     }
@@ -478,6 +493,8 @@ void MainWidget::loadGroupMeta()
                 }
             }
           }
+          w->openPendingRepository();
+          if (!w->mGroupMetaReloadRequested) w->mPendingOpenGroup.clear(); // not in the complete list
         },
         qApp);
   });
@@ -584,6 +601,10 @@ void MainWidget::handleEvent_main_thread(std::shared_ptr<const RsEvent> event)
     return;
 
     if (e->mGitEventCode == RsGitEventCode::CLONE_STATUS_CHANGED) {
+        if (e->mCloneSuccess) {
+            mPendingLinkChange = true;
+            scheduleEventProcessing();
+        }
         // Progress must be shown immediately.
         if (mGitWidget) mGitWidget->handleGitEvent(e);
         if (mPushesWidget) mPushesWidget->handleGitEvent(e);
@@ -592,6 +613,9 @@ void MainWidget::handleEvent_main_thread(std::shared_ptr<const RsEvent> event)
 
     const bool selected = !e->mGitGroupId.isNull() &&
         e->mGitGroupId == RsGxsGroupId(getSelectedGroupId().toStdString());
+
+    // Other plugins don't need to know which messages were read
+    if (e->mGitEventCode != RsGitEventCode::READ_STATUS_CHANGED) mPendingLinkChange = true;
 
     switch (e->mGitEventCode) {
         case RsGitEventCode::NEW_GIT:
@@ -641,6 +665,8 @@ void MainWidget::processPendingEvents()
     const std::set<RsGxsGroupId> newPosts = mPendingNewPostGroups;
     mPendingGroupReload = mPendingRepoRefresh = mPendingSelectionRefresh = mPendingPullRequestRefresh = false;
     mPendingNewPostGroups.clear();
+    if (mPendingLinkChange && mLink) emit mLink->changed();
+    mPendingLinkChange = false;
 
     if (reloadGroups) loadGroupMeta();
     if (refreshSelection) onTreeSelectionChanged();
@@ -699,7 +725,7 @@ void MainWidget::onNoticeActionClicked()
     hideNotice();
     if (groupId.isEmpty() || !mGitWidget) return;
     if (mGitWidget->groupId() != groupId)
-        ui->treeWidget->activateId(groupId, false); // show that repository first
+        selectRepository(groupId); // show that repository first
     // Let the selection reach the Working Directory tab, then pull there.
     QPointer<GitWidget> git(mGitWidget);
     QTimer::singleShot(0, this, [git, groupId]() {
@@ -1410,6 +1436,71 @@ void MainWidget::fillChangedFilesTree(const std::vector<ChangedFileEntry> &entri
     mChangedFilesTree->setUpdatesEnabled(true);
 }
 
+void MainWidget::openRepository(const QString &groupId, const QString &commitHash)
+{
+    mPendingOpenGroup = groupId;
+    mPendingOpenCommit = commitHash;
+    if (openPendingRepository()) return;
+    // The list is not loaded yet, or its filter leaves the repository out.
+    // loadGroupMeta() tries again when the list is complete.
+    if (ui->comboBox->currentIndex() != 0) ui->comboBox->setCurrentIndex(0);
+    else updateDisplay();
+}
+
+// GroupTreeWidget::activateId() only finds items below a category, and RetroGit has none.
+bool MainWidget::selectRepository(const QString &groupId)
+{
+    QTreeWidgetItemIterator it(ui->treeWidget->treeWidget());
+    while (*it) {
+        if (ui->treeWidget->itemId(*it) == groupId) {
+            ui->treeWidget->treeWidget()->setCurrentItem(*it);
+            return true;
+        }
+        ++it;
+    }
+    return false;
+}
+
+bool MainWidget::openPendingRepository()
+{
+    if (mPendingOpenGroup.isEmpty()) return false;
+    if (getSelectedGroupId() != mPendingOpenGroup && !selectRepository(mPendingOpenGroup))
+        return false;
+    const QString groupId = mPendingOpenGroup;
+    const QString commitHash = mPendingOpenCommit;
+    mPendingOpenGroup.clear();
+    mPendingOpenCommit.clear();
+    if (commitHash.isEmpty()) return true;
+
+    const std::string hash = commitHash.toStdString();
+    if (!GitManager::hasCommit(getLocalPath().toStdString(), hash) &&
+        !GitManager::hasCommit(GitManager::getBareRepoPath(groupId.toStdString()), hash)) {
+        showNotice(tr("Commit not found"), tr("The repository does not contain commit %1.").arg(commitHash.left(8)));
+        return true;
+    }
+    showCommitDetails(commitHash, getLocalPath());
+    showDiffForCommit(commitHash);
+    return true;
+}
+
+// Links to the issues that the commit message mentions. Empty without BugShare.
+void MainWidget::showIssuesOfCommit(const QString &message)
+{
+    QStringList links;
+    // The usual blue can't be read in dark styles
+    const QString color = palette().color(QPalette::WindowText).name();
+    for (const QVariant &value : RetroGitLink::issuesIn(getSelectedGroupId(), message)) {
+        const QVariantMap issue = value.toMap();
+        const QString key = issue.value("key").toString().toHtmlEscaped();
+        // Summaries come from remote peers: escape them.
+        links << QString("<a href=\"%1\" style=\"color: %2\"><b>%1</b></a> %3 (%4)")
+                     .arg(key, color, issue.value("summary").toString().toHtmlEscaped(),
+                          issue.value("status").toString().toHtmlEscaped());
+    }
+    ui->detailsIssuesLabel->setText(links.join("<br/>"));
+    ui->detailsIssuesLabel->setVisible(!links.isEmpty());
+}
+
 void MainWidget::showCommitDetailsPane()
 {
     mCommitDetailsWidget->show();
@@ -1432,6 +1523,7 @@ void MainWidget::showCommitDetails(const QString &fullHash, const QString &qRepo
     if (fullHash != "LOCAL_CHANGES" && !GitManager::hasCommit(repoPath, fullHash.toStdString()))
         repoPath = GitManager::getBareRepoPath(getSelectedGroupId().toStdString());
     if (fullHash == "LOCAL_CHANGES") {
+        showIssuesOfCommit(QString());
         mDetailsAuthorNameLabel->setText("");
         mDetailsAuthorEmailLabel->hide();
         mDetailsHashLabel->setText(tr("Local"));
@@ -1503,6 +1595,7 @@ void MainWidget::showCommitDetails(const QString &fullHash, const QString &qRepo
             mDetailsHashLabel->setAlignment(Qt::AlignCenter);
             mDetailsTitleLabel->setText(QString::fromStdString(summary));
             mDetailsTitleLabel->setAlignment(Qt::AlignCenter);
+            showIssuesOfCommit(QString::fromStdString(summary + "\n" + body));
             
             if (body.empty()) {
                 mDetailsBodyText->setText(tr("<No description provided>"));
@@ -1909,6 +2002,28 @@ void MainWidget::showCommitHistory(const QString &groupId, const QString &branch
 
     auto history = new CommitHistoryWidget(this, groupId, branchOrTag, ui->rightPaneTabWidget);
     const int index = ui->rightPaneTabWidget->addTab(history, QIcon(":/images/commit-24_.png"), tr("Commits"));
+    ui->rightPaneTabWidget->setCurrentIndex(index);
+
+    // Keep the three core tabs without close button
+    if (QTabBar *bar = ui->rightPaneTabWidget->findChild<QTabBar*>()) {
+        for (int i = 0; i < 3 && i < bar->count(); ++i)
+            bar->setTabButton(i, QTabBar::RightSide, nullptr);
+    }
+}
+
+void MainWidget::showInsights(const QString &groupId, const QString &branchOrTag)
+{
+    for (int i = 3; i < ui->rightPaneTabWidget->count(); ++i) {
+        auto insights = qobject_cast<InsightsWidget *>(ui->rightPaneTabWidget->widget(i));
+        if (insights && insights->groupId() == groupId) {
+            insights->setBranchOrTag(branchOrTag);
+            ui->rightPaneTabWidget->setCurrentIndex(i);
+            return;
+        }
+    }
+
+    auto insights = new InsightsWidget(this, groupId, branchOrTag, ui->rightPaneTabWidget);
+    const int index = ui->rightPaneTabWidget->addTab(insights, QIcon(":/images/graph.png"), tr("Insights"));
     ui->rightPaneTabWidget->setCurrentIndex(index);
 
     // Keep the three core tabs without close button

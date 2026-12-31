@@ -59,6 +59,7 @@ private slots:
     void onCreateBranchClicked();
     void onPullRequestsClicked();
     void onCommitHistoryClicked();
+    void onInsightsClicked();
 
 private:
     void populateRepoBrowser(const QString &branchOrTag = "");

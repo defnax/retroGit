@@ -1158,6 +1158,9 @@ void GitWidget::populateCommitLog(const std::vector<GitLocalChange> *workingChan
         }
     }
 
+    // A branch only published so far (not in the working folder) is read from RetroGit's copy.
+    repoPath = GitManager::repoForBranch(repoPath, GitManager::getBareRepoPath(mGroupId.toStdString()), selectedBranch);
+
     std::vector<GitCommitInfo> commits;
     GitManager::getCommitLog(repoPath, commits, selectedBranch);
 

@@ -18,6 +18,7 @@
  *                                                                             *
  *******************************************************************************/
 
+#include <iostream>
 #include <QTranslator>
 #include <QApplication>
 #include <QString>
@@ -43,8 +44,30 @@
 #include <retroshare/rsplugin.h>
 #include <retroshare/rsversion.h>
 
-#include "retrogit_version.h"   // generated from retrogit_version.h.in
+#include <retrogit_version.h>   // generated from retrogit_version.h.in
 #include <retroshare/rsreputations.h>
+#include <gxs/rsgixs.h>
+
+namespace {
+// The sync service needs an RsGixsReputation. RetroShare gives plugins the
+// RsReputations interface of the same service: forward to it, so no cast
+// (which can fail across libraries) is needed and the pointer is never null.
+class RetroGitSyncReputation : public RsGixsReputation
+{
+public:
+    explicit RetroGitSyncReputation(RsReputations *reputations) : mReputations(reputations) {}
+
+    RsReputationLevel overallReputationLevel(const RsGxsId &id, uint32_t *identity_flags = nullptr) override
+    {
+        if (identity_flags) *identity_flags = 0;
+        // Without the reputation service nobody counts as banned.
+        return mReputations ? mReputations->overallReputationLevel(id) : RsReputationLevel::NEUTRAL;
+    }
+
+private:
+    RsReputations *mReputations;
+};
+}
 
 #define IMAGE_GIT ":/images/git.png"
 
@@ -122,6 +145,8 @@ RetroGitPlugin::RetroGitPlugin()
 RetroGitPlugin::~RetroGitPlugin()
 {
 	delete mRetroGitNotify;
+	// The sync service was fully stopped in stop(), before the plugin is deleted.
+	delete mSyncReputation;
     GitManager::shutdown();
 }
 
@@ -182,6 +207,11 @@ p3Service *RetroGitPlugin::p3_service() const
 
         mRetroGit = new p3Git(mGds, NULL, mGixs, mRetroGitNotify);
 
+        // The sync service skips banned identities through this (never null).
+        if (!mReputations)
+            std::cerr << "RetroGitPlugin: WARNING no reputation service: banned identities are not filtered." << std::endl;
+        mSyncReputation = new RetroGitSyncReputation(mReputations);
+
         mRetroGitNetService = new RsGxsNetService(
                         RS_SERVICE_TYPE_RetroGit_PLUGIN, mGds, mNxsMgr, 
             mRetroGit, mRetroGit->getServiceInfo(), 
@@ -190,6 +220,8 @@ p3Service *RetroGitPlugin::p3_service() const
             // Like channels: repositories also sync over anonymous tunnels when
             // no friend has them. Integrity still comes from the GXS signatures.
             RS_GXS_NET_SERVICE_DEFAULT_SYNC_FLAGS | RsGxsNetServiceSyncFlags::DISTANT_SYNC);
+            mSyncReputation, mGxsCircles, mGxsIdService,
+            mPgpAuxUtils);
 
         mRetroGit->setNetworkExchangeService(mRetroGitNetService);
         mRetroGit->start("RetroGit Engine");
