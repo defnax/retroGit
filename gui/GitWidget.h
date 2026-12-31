@@ -51,6 +51,8 @@ public:
     void clear();
     void refresh();
     QString getLocalPath() const;
+    /** Select a commit in the log (opened from a RetroShare link). */
+    void selectCommit(const QString &hash);
     /** Load or save the commit table's column widths (in MainWidget's settings group). */
     void processSettings(bool load);
     QString groupId() const { return mGroupId; }
@@ -94,6 +96,8 @@ private:
     QString mLocalPath;
 
     QString mLastGroupId;
+    QString mPendingCommit;   // commit to select once the log has loaded
+    bool applyPendingCommit(bool showIfMissing);
     std::string mLastRepoPath;
     std::string mLastSelectedBranch;
     std::vector<std::string> mLastCommitHashes;
